@@ -11,7 +11,42 @@ use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+mod tests;
+
 const VERSION_COMMAND_TIMEOUT: Duration = Duration::from_secs(2);
+
+#[derive(Debug, Clone)]
+pub enum DoctorConfigError {
+    PrimaryConfig {
+        path: PathBuf,
+        operation: &'static str,
+        reason: String,
+    },
+}
+type DoctorConfigResult<T> = Result<T, DoctorConfigError>;
+
+impl std::fmt::Display for DoctorConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PrimaryConfig {
+                path,
+                operation,
+                reason,
+            } => write!(
+                f,
+                "cannot {operation} primary MCPace configuration {}: {reason}",
+                path.display()
+            ),
+        }
+    }
+}
+impl std::error::Error for DoctorConfigError {}
+impl From<DoctorConfigError> for String {
+    fn from(error: DoctorConfigError) -> Self {
+        error.to_string()
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Report {
@@ -298,10 +333,19 @@ pub fn write_text_report(report: &Report, stdout: &mut dyn std::io::Write) {
     }
 }
 
-pub fn read_config_version(root_path: &Path) -> Option<String> {
+pub fn read_config_version(root_path: &Path) -> DoctorConfigResult<Option<String>> {
     let config_path = root_path.join("mcpace.config.json");
-    let json = json_helpers::read_json_file(&config_path).ok()?;
-    json_helpers::string_at_path(&json, &["version"]).map(str::to_string)
+    if !config_path.exists() {
+        return Ok(None);
+    }
+    let json = json_helpers::read_json_file(&config_path).map_err(|error| {
+        DoctorConfigError::PrimaryConfig {
+            path: config_path.clone(),
+            operation: "read version of",
+            reason: error.to_string(),
+        }
+    })?;
+    Ok(json_helpers::string_at_path(&json, &["version"]).map(str::to_string))
 }
 
 pub fn command_available(name: &str) -> bool {
@@ -322,20 +366,36 @@ fn load_project_status(root_path: Option<&Path>, tools: &[ToolStatus]) -> Projec
     let release_manifest_found = root_path
         .map(|value| value.join("release-manifest.json").is_file())
         .unwrap_or(false);
-    let config_version = root_path.and_then(read_config_version);
+    let (config_version, config_version_error) = match root_path.map(read_config_version) {
+        None | Some(Ok(None)) => (None, None),
+        Some(Ok(value)) => (value, None),
+        Some(Err(error)) => (None, Some(error)),
+    };
 
     let cargo_ready = tool_found(tools, "cargo");
     let rustc_ready = tool_found(tools, "rustc");
     let node_ready = tool_found(tools, "node");
     let npm_ready = tool_found(tools, "npm");
     let docker_ready = tool_found(tools, "docker");
-    let runtime_prerequisites = collect_runtime_prerequisites(root_path);
+    let (runtime_prerequisites, config_parse_error) = match collect_runtime_prerequisites(root_path)
+    {
+        Ok(prerequisites) => (prerequisites, None),
+        Err(error) => (Vec::new(), Some(error)),
+    };
     let missing_runtime_prerequisites = runtime_prerequisites
         .iter()
         .filter(|prerequisite| !prerequisite.found)
         .map(|prerequisite| prerequisite.name.clone())
         .collect::<Vec<_>>();
-    let client_config_warnings = collect_client_config_warnings();
+    let mut client_config_warnings = collect_client_config_warnings();
+    if let Some(error) = &config_parse_error {
+        client_config_warnings.push(error.to_string());
+    }
+    if let Some(error) = &config_version_error {
+        client_config_warnings.push(error.to_string());
+    }
+    client_config_warnings.sort();
+    client_config_warnings.dedup();
 
     ProjectStatus {
         root_path: root_path_string,
@@ -346,7 +406,10 @@ fn load_project_status(root_path: Option<&Path>, tools: &[ToolStatus]) -> Projec
         config_version,
         rust_source_ready: cargo_manifest_found && cargo_ready && rustc_ready,
         npm_surface_ready: npm_workspace_found && node_ready && npm_ready,
-        runtime_prerequisites_ready: config_found && missing_runtime_prerequisites.is_empty(),
+        runtime_prerequisites_ready: config_found
+            && config_parse_error.is_none()
+            && config_version_error.is_none()
+            && missing_runtime_prerequisites.is_empty(),
         container_tooling_ready: docker_ready,
         runtime_prerequisites,
         missing_runtime_prerequisites,
@@ -384,12 +447,24 @@ fn collect_codex_toml_command_warnings(config_path: &Path) -> Vec<String> {
         .collect()
 }
 
-fn collect_runtime_prerequisites(root_path: Option<&Path>) -> Vec<RuntimePrerequisiteStatus> {
+fn collect_runtime_prerequisites(
+    root_path: Option<&Path>,
+) -> DoctorConfigResult<Vec<RuntimePrerequisiteStatus>> {
     let Some(root_path) = root_path else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let config_path = root_path.join("mcpace.config.json");
-    let config = json_helpers::read_json_file(&config_path).ok();
+    let config = if config_path.exists() {
+        Some(json_helpers::read_json_file(&config_path).map_err(|error| {
+            DoctorConfigError::PrimaryConfig {
+                path: config_path.clone(),
+                operation: "inspect runtime prerequisites from",
+                reason: error.to_string(),
+            }
+        })?)
+    } else {
+        None
+    };
     let servers = config
         .as_ref()
         .and_then(|value| json_helpers::object_at_path(value, &["servers"]));
@@ -446,14 +521,14 @@ fn collect_runtime_prerequisites(root_path: Option<&Path>) -> Vec<RuntimePrerequ
         }
     }
 
-    required_commands
+    Ok(required_commands
         .into_iter()
         .map(|(name, reasons)| RuntimePrerequisiteStatus {
             found: command_available(&name),
             name,
             reasons,
         })
-        .collect()
+        .collect())
 }
 
 fn load_source_runtime_commands(root_path: &Path) -> BTreeMap<String, String> {

@@ -1,0 +1,8 @@
+{
+  "schema": "mcpace.releaseProfile.v1",
+  "name": "core",
+  "description": "Local-first MCPace scheduler product source",
+  "extends": [],
+  "manifests": ["release-manifest.core.json"],
+  "archiveLabel": "core"
+}

@@ -6,7 +6,7 @@ use crate::runtimepaths;
 use crate::text_utils::join_or_none;
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::Path;
 use std::thread;
 use std::time::Duration;
@@ -46,7 +46,16 @@ pub(super) fn run_up(
 
     let state_root = runtimepaths::resolve_state_root(root_path);
     let stop_path = runtimepaths::hub_stop_path(&state_root);
-    let _ = fs::remove_file(stop_path);
+    if let Err(error) = clear_optional_file(&stop_path) {
+        diagnostics::stderr_line(
+            stderr,
+            format_args!(
+                "cannot clear stale hub stop request {}: {error}",
+                stop_path.display()
+            ),
+        );
+        return 1;
+    }
 
     if foreground {
         return run_loop(root_path, stderr);
@@ -336,6 +345,19 @@ fn run_loop(root_path: &Path, stderr: &mut dyn Write) -> i32 {
         }
     };
 
+    // Verify stale stop requests can be cleared before publishing any
+    // state that would make the supervisor appear to be starting.
+    if let Err(error) = clear_optional_file(&stop_path) {
+        diagnostics::stderr_line(
+            stderr,
+            format_args!(
+                "cannot clear stale hub stop request {}: {error}",
+                stop_path.display()
+            ),
+        );
+        return 1;
+    }
+
     if let Err(error) =
         runtime::write_state_metadata(root_path, "starting", Some(pid), Some(start_ms), None)
     {
@@ -354,8 +376,6 @@ fn run_loop(root_path: &Path, stderr: &mut dyn Write) -> i32 {
         "hub_starting",
         &[("pid", JsonValue::number(pid))],
     );
-
-    let _ = fs::remove_file(&stop_path);
 
     let mut started_logged = false;
     loop {
@@ -401,23 +421,58 @@ fn run_loop(root_path: &Path, stderr: &mut dyn Write) -> i32 {
     }
 
     let stop_ms = runtime::now_ms();
-    let _ = fs::remove_file(stop_path);
-    let _ = fs::remove_file(runtimepaths::hub_health_path(&state_root));
-    if let Err(error) =
-        runtime::write_state_metadata(root_path, "stopped", None, None, Some(stop_ms))
-    {
+    // Finish the authoritative state transition even when a marker cleanup
+    // fails. Report *both* cleanup failures rather than silently leaving
+    // stale liveness or a future stop request in the runtime directory.
+    let stop_clear_error = clear_optional_file(&stop_path).err();
+    let health_path = runtimepaths::hub_health_path(&state_root);
+    let health_clear_error = clear_optional_file(&health_path).err();
+    let write_result =
+        runtime::write_state_metadata(root_path, "stopped", None, None, Some(stop_ms));
+    drop(runtime_lock);
+    if let Err(error) = write_result {
         diagnostics::stderr_line(stderr, format_args!("{}", error));
         return 1;
     }
-    drop(runtime_lock);
     let _ = runtime::append_log(
         root_path,
         "info",
         "hub_stopped",
         &[("pid", JsonValue::number(pid))],
     );
-    0
+    let mut cleanup_ok = true;
+    for (path, error) in [
+        (&stop_path, stop_clear_error),
+        (&health_path, health_clear_error),
+    ] {
+        if let Some(error) = error {
+            diagnostics::stderr_line(
+                stderr,
+                format_args!(
+                    "failed to clear hub lifecycle file {}: {error}",
+                    path.display()
+                ),
+            );
+            cleanup_ok = false;
+        }
+    }
+    if cleanup_ok {
+        0
+    } else {
+        1
+    }
 }
+
+fn clear_optional_file(path: &Path) -> std::io::Result<()> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod tests;
 
 fn write_repair_response(
     repair_report: &RepairReport,

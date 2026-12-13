@@ -1,0 +1,8 @@
+{
+  "schema": "mcpace.releaseProfile.v1",
+  "name": "developer",
+  "description": "Complete developer, verification, lab, and edge source",
+  "extends": ["edge", "lab"],
+  "manifests": ["release-manifest.developer.json"],
+  "archiveLabel": "developer"
+}

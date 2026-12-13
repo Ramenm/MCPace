@@ -1,107 +1,112 @@
 #!/usr/bin/env node
-import fs from 'node:fs';
-import path from 'node:path';
-import process from 'node:process';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { repoRoot } from './lib/project-metadata.mjs';
+import process from "node:process";
+import { repoRoot } from "./lib/project-metadata.mjs";
+import { discoverTestFiles, NODE_TEST_ROOTS } from "./lib/test-discovery.mjs";
+import { runTestProcess } from "./lib/test-process-runner.mjs";
+import {
+	createTestRunPlan,
+	parseTestRunOptions,
+} from "./lib/test-run-plan.mjs";
 
-const TEST_ROOTS = Object.freeze([
-  path.join('packages', 'npm', 'cli', 'test'),
-  path.join('tests', 'node'),
-]);
-const here = path.dirname(fileURLToPath(import.meta.url));
-const self = path.join(here, 'run-node-tests.mjs');
+const TEST_CHUNK_TIMEOUT_MS = 10 * 60 * 1000;
+const TEST_CHUNK_OUTPUT_LIMIT = 32 * 1024 * 1024;
 
 function collectTests() {
-  const files = [];
-  for (const relativeDir of TEST_ROOTS) {
-    const dir = path.join(repoRoot, relativeDir);
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isFile() && entry.name.endsWith('.test.mjs')) {
-        files.push(path.join(relativeDir, entry.name).split(path.sep).join('/'));
-      }
-    }
-  }
-  return files.sort();
+	return discoverTestFiles(repoRoot, NODE_TEST_ROOTS);
 }
 
-function optionValue(name) {
-  const index = process.argv.indexOf(name);
-  return index >= 0 ? process.argv[index + 1] : '';
+async function runTestFiles(files, quiet) {
+	if (!quiet) {
+		process.stdout.write(`\n# MCPace node test chunk (${files.length} files)\n`);
+		for (const file of files) process.stdout.write(`# ${file}\n`);
+	}
+	return runTestProcess(process.execPath, ["--test", ...files], {
+		cwd: repoRoot,
+		env: process.env,
+		timeoutMs: TEST_CHUNK_TIMEOUT_MS,
+		maxOutputBytes: TEST_CHUNK_OUTPUT_LIMIT,
+		cleanupGraceMs: 1_000,
+		cleanupVerifyMs: 5_000,
+		pollIntervalMs: 20,
+		mirrorOutput: !quiet,
+		windowsHide: true,
+	});
 }
 
-function integerOption(name, fallback) {
-  const raw = optionValue(name);
-  if (!raw) return fallback;
-  const parsed = Number(raw);
-  if (!Number.isSafeInteger(parsed) || parsed < 0) throw new Error(`${name} must be a non-negative integer`);
-  return parsed;
+function failureStatus(result) {
+	if (result.reason === "timeout") return "timeout";
+	if (result.reason === "output-limit") return "output limit";
+	if (Number.isInteger(result.exitCode) && result.exitCode !== 0) {
+		return `exit status ${result.exitCode}`;
+	}
+	if (result.signal) return `signal ${result.signal}`;
+	if (result.error) return result.error;
+	return result.reason || "unknown child-process failure";
 }
 
-const quiet = process.argv.includes('--quiet');
-const noChunk = process.argv.includes('--no-chunk');
-const chunkSize = integerOption('--chunk-size', 6);
-const fromIndex = integerOption('--from-index', 0);
-const toIndex = integerOption('--to-index', 0);
-const allTests = collectTests();
-const isChunkWorker = process.argv.includes('--from-index') || process.argv.includes('--to-index');
+async function main() {
+	const options = parseTestRunOptions(process.argv.slice(2));
+	const allTests = collectTests();
+	const plan = createTestRunPlan(allTests, options);
 
-if (!isChunkWorker && !noChunk && allTests.length > chunkSize) {
-  let passed = 0;
-  for (let start = 0; start < allTests.length; start += chunkSize) {
-    const end = Math.min(start + chunkSize, allTests.length);
-    const args = [self, ...(quiet ? ['--quiet'] : []), '--no-chunk', '--from-index', String(start), '--to-index', String(end)];
-    const result = spawnSync(process.execPath, args, {
-      cwd: repoRoot,
-      stdio: 'inherit',
-      env: process.env,
-      windowsHide: true,
-    });
-    if (result.status !== 0) process.exit(result.status || 1);
-    passed += end - start;
-  }
-  process.stdout.write(`\nPASS node test files: ${passed}/${allTests.length}\n`);
-  process.exit(0);
+	if (options.list) {
+		process.stdout.write(
+			`${JSON.stringify(
+				{
+					schema: "mcpace.nodeTestRunPlan.v1",
+					options,
+					...plan,
+				},
+				null,
+				2,
+			)}\n`,
+		);
+		return;
+	}
+
+	if (plan.seed !== null) {
+		process.stdout.write(`# MCPace node test shuffle seed: ${plan.seed}\n`);
+	}
+	let passed = 0;
+	for (const round of plan.rounds) {
+		if (plan.repeat > 1) {
+			process.stdout.write(`\n# MCPace node test round ${round.index + 1}/${plan.repeat}\n`);
+		}
+		for (const chunk of round.chunks) {
+			const result = await runTestFiles(chunk, options.quiet);
+			if (!result.ok) {
+				process.stderr.write(
+					`\nFAIL node test chunk ${chunk[0]}..${chunk[chunk.length - 1]}: ${failureStatus(result)}\n`,
+				);
+				if (options.quiet) {
+					process.stderr.write(`${result.stdout || ""}${result.stderr || ""}`);
+				}
+				process.exitCode =
+					Number.isInteger(result.exitCode) && result.exitCode !== 0
+						? result.exitCode
+						: 1;
+				return;
+			}
+			passed += chunk.length;
+			if (options.quiet) {
+				for (const file of chunk) {
+					const roundLabel = plan.repeat > 1 ? ` [round ${round.index + 1}]` : "";
+					process.stdout.write(`PASS ${file}${roundLabel}\n`);
+				}
+			}
+		}
+	}
+
+	const denominator = plan.totalFileExecutions;
+	const detail = plan.repeat > 1
+		? ` (${plan.selectedCount} unique x ${plan.repeat} rounds)`
+		: "";
+	process.stdout.write(`\nPASS node test files: ${passed}/${denominator}${detail}\n`);
 }
 
-const tests = isChunkWorker ? allTests.slice(fromIndex, toIndex || allTests.length) : allTests;
-let passed = 0;
-
-function runTestFiles(files) {
-  if (!quiet) {
-    for (const file of files) process.stdout.write(`\n# MCPace node test file: ${file}\n`);
-  }
-  return spawnSync(process.execPath, ['--test', ...files], {
-    cwd: repoRoot,
-    encoding: quiet ? 'utf8' : undefined,
-    stdio: quiet ? 'pipe' : 'inherit',
-    env: process.env,
-    maxBuffer: 16 * 1024 * 1024,
-    windowsHide: true,
-  });
+try {
+	await main();
+} catch (error) {
+	process.stderr.write(`${error?.stack ?? error}\n`);
+	process.exitCode = 1;
 }
-
-if (quiet && tests.length > 1) {
-  const result = runTestFiles(tests);
-  if (result.status !== 0) {
-    process.stderr.write(`\nFAIL node test chunk ${tests[0]}..${tests[tests.length - 1]} exited with ${result.status ?? result.signal}\n`);
-    process.stderr.write(`${result.stdout || ''}${result.stderr || ''}`);
-    process.exit(result.status || 1);
-  }
-  passed = tests.length;
-  for (const file of tests) process.stdout.write(`PASS ${file}\n`);
-} else {
-  for (const file of tests) {
-    const result = runTestFiles([file]);
-    if (result.status !== 0) {
-      process.stderr.write(`\nFAIL ${file} exited with ${result.status ?? result.signal}\n`);
-      if (quiet) process.stderr.write(`${result.stdout || ''}${result.stderr || ''}`);
-      process.exit(result.status || 1);
-    }
-    passed += 1;
-    if (quiet) process.stdout.write(`PASS ${file}\n`);
-  }
-}
-
-if (!isChunkWorker) process.stdout.write(`\nPASS node test files: ${passed}/${tests.length}\n`);

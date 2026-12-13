@@ -109,6 +109,29 @@ function buildSmokeCommands(commands) {
 	}));
 }
 
+function publicCommandInventory(commands) {
+	const missingRoutes = commands
+		.filter((command) => !command.route)
+		.map((command) => command.name);
+	const owners = new Map();
+	const collisions = new Set();
+	for (const command of commands) {
+		for (const token of [command.name, ...(command.aliases || [])]) {
+			const owner = owners.get(token);
+			if (owner && owner !== command.name) collisions.add(token);
+			else owners.set(token, command.name);
+		}
+	}
+	return {
+		complete:
+			commands.length > 0 &&
+			missingRoutes.length === 0 &&
+			collisions.size === 0,
+		missingRoutes,
+		collisions: [...collisions].sort(),
+	};
+}
+
 function buildReport() {
 	const releaseTargets = readJson("release-targets.json");
 	const cliPackage = readJson("packages/npm/cli/package.json");
@@ -122,7 +145,9 @@ function buildReport() {
 		: "";
 	const commands = parseCatalogCommands();
 	const smokeCommands = buildSmokeCommands(commands);
-	const publishedTargets = releaseTargets.targets ?? [];
+	const publishedTargets = (releaseTargets.targets ?? []).filter(
+		(target) => target.publishEnabled !== false,
+	);
 	const plannedTargets = releaseTargets.plannedTargets ?? [];
 	const publishedPlatforms = targetPlatforms(publishedTargets);
 	const workflowPlatforms = parseWorkflowPlatforms(platformWorkflow);
@@ -135,6 +160,7 @@ function buildReport() {
 	const missingOptionalDeps = requiredOptionalDeps.filter(
 		(name) => !optionalDeps.includes(name),
 	);
+	const commandInventory = publicCommandInventory(commands);
 	const topLevelCommandGaps = commands
 		.filter(
 			(command) =>
@@ -190,11 +216,16 @@ function buildReport() {
 		},
 		{
 			id: "all-public-commands-inventoried",
-			status:
-				commands.every((command) => command.route) && commands.length === 10
-					? "pass"
-					: "fail",
-			detail: `${commands.length} public command groups parsed from src/catalog.rs`,
+			status: commandInventory.complete ? "pass" : "fail",
+			detail: [
+				`${commands.length} public command groups parsed from src/catalog.rs`,
+				commandInventory.missingRoutes.length > 0
+					? `missing routes: ${commandInventory.missingRoutes.join(", ")}`
+					: "all routes present",
+				commandInventory.collisions.length > 0
+					? `name/alias collisions: ${commandInventory.collisions.join(", ")}`
+					: "names and aliases unique",
+			].join("; "),
 		},
 		{
 			id: "safe-binary-smoke-covers-operational-groups",

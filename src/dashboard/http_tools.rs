@@ -595,50 +595,6 @@ pub(super) fn http_tool_definitions() -> Vec<JsonValue> {
                         ),
                     ]),
                 ),
-                (
-                    "allowToolRiskClasses",
-                    JsonValue::object([
-                        ("type", JsonValue::string("array")),
-                        (
-                            "description",
-                            JsonValue::string(
-                                "Generic risk-class opt-in for config-declared upstream tool policies, for example ['desktop-observation'].",
-                            ),
-                        ),
-                        (
-                            "items",
-                            JsonValue::object([("type", JsonValue::string("string"))]),
-                        ),
-                    ]),
-                ),
-                (
-                    "allowArguments",
-                    JsonValue::object([
-                        ("type", JsonValue::string("array")),
-                        (
-                            "description",
-                            JsonValue::string(
-                                "Generic allow-argument opt-in names for config-declared upstream tool policies, for example ['allowCustomRisk'].",
-                            ),
-                        ),
-                        (
-                            "items",
-                            JsonValue::object([("type", JsonValue::string("string"))]),
-                        ),
-                    ]),
-                ),
-                (
-                    "allowUnknownTool",
-                    JsonValue::object([
-                        ("type", JsonValue::string("boolean")),
-                        (
-                            "description",
-                            JsonValue::string(
-                                "Explicit opt-in to call a trusted dynamic upstream tool that is not currently advertised by tools/list. Default is false.",
-                            ),
-                        ),
-                    ]),
-                ),
             ]),
             vec!["server", "tool"],
         ),
@@ -775,50 +731,6 @@ pub(super) fn http_tool_definitions() -> Vec<JsonValue> {
                         (
                             "items",
                             JsonValue::object([("type", JsonValue::string("string"))]),
-                        ),
-                    ]),
-                ),
-                (
-                    "allowToolRiskClasses",
-                    JsonValue::object([
-                        ("type", JsonValue::string("array")),
-                        (
-                            "description",
-                            JsonValue::string(
-                                "Generic risk-class opt-in for config-declared upstream tool policies, for example ['desktop-observation'].",
-                            ),
-                        ),
-                        (
-                            "items",
-                            JsonValue::object([("type", JsonValue::string("string"))]),
-                        ),
-                    ]),
-                ),
-                (
-                    "allowArguments",
-                    JsonValue::object([
-                        ("type", JsonValue::string("array")),
-                        (
-                            "description",
-                            JsonValue::string(
-                                "Generic allow-argument opt-in names for config-declared upstream tool policies, for example ['allowCustomRisk'].",
-                            ),
-                        ),
-                        (
-                            "items",
-                            JsonValue::object([("type", JsonValue::string("string"))]),
-                        ),
-                    ]),
-                ),
-                (
-                    "allowUnknownTool",
-                    JsonValue::object([
-                        ("type", JsonValue::string("boolean")),
-                        (
-                            "description",
-                            JsonValue::string(
-                                "Explicit opt-in to call a trusted dynamic upstream tool that is not currently advertised by tools/list. Default is false.",
-                            ),
                         ),
                     ]),
                 ),

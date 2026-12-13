@@ -63,10 +63,31 @@ pub(super) fn remove_owned_client_integrations(
     ]))
 }
 
+// This check belongs to the destructive removal path. Read-only client
+// previews retain their historical optional configuration fallback.
+pub(super) fn removal_key_name(root_path: &Path) -> ClientIntegrationResult<String> {
+    let primary_config = root_path.join("mcpace.config.json");
+    if !primary_config.exists() {
+        return Ok("MCPace".to_string());
+    }
+    let config = json_helpers::read_json_file(&primary_config).map_err(|error| {
+        format!(
+            "refusing client integration removal: cannot parse {}: {error}",
+            primary_config.display()
+        )
+    })?;
+    Ok(
+        json_helpers::string_at_path(&config, &["client", "keyName"])
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or("MCPace")
+            .to_string(),
+    )
+}
+
 impl ClientInstallPlan {
     fn for_removal(root_path: &Path, target: &ClientTarget) -> ClientIntegrationResult<Self> {
-        let adapter_key_name =
-            read_client_key_name(root_path).unwrap_or_else(|| "MCPace".to_string());
+        let adapter_key_name = removal_key_name(root_path)?;
         let Some(install_support) = target.install_support() else {
             return Err(format!(
                 "client '{}' does not have an MCPace-owned install surface",

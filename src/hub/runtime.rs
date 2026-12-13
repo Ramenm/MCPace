@@ -344,9 +344,11 @@ pub(super) fn acquire_runtime_lock(
     let state_root = runtimepaths::resolve_state_root(root_path);
     runtimepaths::ensure_hub_dir(&state_root)?;
     let lock_path = runtimepaths::hub_lock_path(&state_root);
+    let owner_token = runtimepaths::random_lock_owner_token()?;
     let payload = JsonValue::object([
         ("pid", JsonValue::number(pid)),
         ("startedAtMs", JsonValue::number(started_at_ms)),
+        ("ownerToken", JsonValue::string(owner_token.clone())),
     ])
     .to_pretty_string();
 
@@ -356,9 +358,26 @@ pub(super) fn acquire_runtime_lock(
         .open(&lock_path)
     {
         Ok(mut file) => {
-            file.write_all(payload.as_bytes())
-                .map_err(|error| format!("failed to write {}: {}", lock_path.display(), error))?;
-            Ok(RuntimeLockGuard { path: lock_path })
+            let write_result = file
+                .write_all(payload.as_bytes())
+                .and_then(|()| file.sync_all());
+            drop(file);
+            if let Err(error) = write_result {
+                let cleanup = fs::remove_file(&lock_path);
+                return Err(format!(
+                    "failed to publish hub runtime lock {}: {error}{}",
+                    lock_path.display(),
+                    cleanup
+                        .err()
+                        .map(|error| format!("; failed to remove partial lock: {error}"))
+                        .unwrap_or_default()
+                )
+                .into());
+            }
+            Ok(RuntimeLockGuard {
+                path: lock_path,
+                owner_token,
+            })
         }
         Err(error) if error.kind() == ErrorKind::AlreadyExists => {
             let existing = read_json_diagnostic(&lock_path);

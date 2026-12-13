@@ -653,6 +653,7 @@ test("stdio child environment keeps only one Windows PATH spelling", () => {
 test("serve start replaces healthy stale endpoint instead of orphaning another runtime", () => {
 	const serve = read("src", "serve.rs");
 	const start = sliceFn(serve, "run_start", "state_matches_start_request");
+	const foreground = sliceFn(serve, "run_managed_foreground", "run_start");
 	const matcher = sliceFn(
 		serve,
 		"state_matches_start_request",
@@ -669,13 +670,14 @@ test("serve start replaces healthy stale endpoint instead of orphaning another r
 	);
 	assert.match(start, /stop_existing_serve_locked\(&canonical_root\)/);
 	assert.ok(
-		start.indexOf("acquire_serve_start_lock(&state_root)") <
-			start.indexOf("remove_file(serve_stop_request_path(&state_root))"),
+		foreground.indexOf("acquire_serve_start_lock(&state_root)") >= 0 &&
+			foreground.indexOf("acquire_serve_start_lock(&state_root)") <
+				foreground.indexOf("clear_optional_serve_file(&serve_stop_request_path(&state_root))"),
 		"start must own lifecycle coordination before clearing a stale stop marker",
 	);
 	assert.match(
 		start,
-		/\} else \{\s*remove_managed_serve_runner_copy\(&state_root, &existing_state\);\s*let _ = fs::remove_file\(&state_path\);\s*crate::restart_guard::clear\(&restart_guard_path\);\s*\}/s,
+		/\} else \{\s*remove_managed_serve_runner_copy\(&state_root, &existing_state\);\s*if let Err\(error\) = clear_optional_serve_file\(&state_path\)[\s\S]*if let Err\(error\) = crate::restart_guard::clear\(&restart_guard_path\)[\s\S]*\}/s,
 	);
 	assert.match(matcher, /state\.host == host/);
 	assert.match(matcher, /state\.port == port/);

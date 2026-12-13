@@ -27,8 +27,12 @@ const REQUIRED_DOCS = new Set([
   'platform-testing.md',
   'release-readiness.md',
   'release-completion.md',
+  'reverse-proxy.md',
   'signing-and-notarization.md',
-  'supply-chain.md'
+  'standard-toolchain.md',
+  'supply-chain.md',
+  'security-hardening-2026-10-15.md',
+  'release-blocker-checklist-2026-10-15.md'
 ]);
 const REMOVED_ROOT_DOCS = [
   'CITATION.cff',
@@ -139,7 +143,7 @@ test('source bundle excludes stale public-repo docs and heavyweight artifacts', 
 
 test('release manifest matches the normalized bundle contract', () => {
   const manifest = JSON.parse(readText('release-manifest.json'));
-  for (const required of ['README.md', 'docs/README.md', 'docs/lab-harness.md', 'reports/summary.md', 'reports/verification.json', 'tests/node', 'packages/npm/cli', 'catalog', 'manifests', 'eval', 'scripts/check-node-syntax.mjs', 'scripts/rust-live-proof.mjs', 'scripts/rust-boundary-contract.mjs', 'scripts/supply-chain-evidence.mjs', 'scripts/endgame-readiness.mjs', 'docs/rust-live-proof.md', 'docs/rust-boundary-contract.md', 'docs/endgame-readiness.md']) {
+  for (const required of ['README.md', 'docs/README.md', 'docs/lab-harness.md', 'reports/summary.md', 'reports/verification.json', 'tests/node', 'packages/npm/cli', 'catalog', 'manifests', 'eval', 'scripts/check-node-syntax.mjs', 'scripts/rust-live-proof.mjs', 'scripts/rust-boundary-contract.mjs', 'scripts/supply-chain-evidence.mjs', 'scripts/endgame-readiness.mjs', 'scripts/network-boundary-audit.mjs', 'scripts/lib/outbound-policy-model.mjs', 'scripts/lib/rust-network-scan.mjs', 'reports/network-boundary-baseline.json', 'tests/fixtures/outbound-policy-corpus.json', 'scripts/lib/rust-application-architecture-scan.mjs', 'scripts/application-architecture-audit.mjs', 'reports/application-architecture-baseline.json', 'tests/node/application-architecture-audit.test.mjs', 'tests/node/application-architecture-integration.test.mjs', 'docs/superpowers/specs/2026-07-28-application-boundary-ratchet-design.md', 'docs/superpowers/plans/2026-07-28-application-boundary-ratchet.md', 'docs/rust-live-proof.md', 'docs/rust-boundary-contract.md', 'docs/endgame-readiness.md']) {
     assert.ok(manifest.includePaths.includes(required), `manifest missing ${required}`);
   }
   for (const removed of [...REMOVED_ROOT_DOCS, ...REMOVED_LEGACY_CONFIGS]) {

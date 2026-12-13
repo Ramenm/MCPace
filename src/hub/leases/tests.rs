@@ -1,10 +1,38 @@
-use super::{acquire_lease_store_lock, retryable_windows_lock_contention};
+use super::{
+    acquire_lease_store_lock, remove_stale_lease_store_lock, retryable_windows_lock_contention,
+};
 use crate::runtimepaths;
 use std::fs::{self, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+#[test]
+fn lease_guard_cannot_remove_new_owners_replacement() {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let state_root = std::env::temp_dir().join(format!(
+        "mcpace-lease-owner-test-{}-{nonce}",
+        std::process::id()
+    ));
+    let guard = acquire_lease_store_lock(&state_root).unwrap();
+    let path = guard.path.clone();
+    let replaced = format!(
+        r#"{{"pid":{},"createdAtMs":0,"ownerToken":"replacement"}}"#,
+        std::process::id()
+    );
+    fs::remove_file(&path).unwrap();
+    fs::write(&path, &replaced).unwrap();
+    drop(guard);
+    assert_eq!(fs::read_to_string(&path).unwrap(), replaced);
+    // An aged lock with a *live* PID is not stale; TTL alone must not steal it.
+    assert!(!remove_stale_lease_store_lock(&path).unwrap());
+    assert!(path.is_file());
+    fs::remove_dir_all(state_root).unwrap();
+}
 
 #[test]
 fn windows_lock_contention_error_codes_are_retryable() {

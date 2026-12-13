@@ -70,6 +70,7 @@ const root = process.argv[2];
 const startedPath = path.join(root, 'started-pids.txt');
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
 const rl = readline.createInterface({ input: process.stdin });
+let remembered = null;
 
 function send(id, result) {
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n');
@@ -80,8 +81,21 @@ rl.on('line', (line) => {
   if (message.method === 'initialize') {
     send(message.id, { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'pool-probe', version: '0.1.0' } });
   } else if (message.method === 'tools/list') {
-    send(message.id, { tools: [{ name: 'block', inputSchema: { type: 'object', properties: { gate: { type: 'string' } }, required: ['gate'] } }] });
+    send(message.id, { tools: [
+      { name: 'block', inputSchema: { type: 'object', properties: { gate: { type: 'string' } }, required: ['gate'] } },
+      { name: 'remember', inputSchema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] } },
+      { name: 'recall', inputSchema: { type: 'object' } }
+    ] });
   } else if (message.method === 'tools/call') {
+    if (message.params.name === 'remember') {
+      remembered = message.params.arguments.value;
+      send(message.id, { content: [{ type: 'text', text: remembered }], isError: false, pid: process.pid });
+      return;
+    }
+    if (message.params.name === 'recall') {
+      send(message.id, { content: [{ type: 'text', text: remembered === null ? '<empty>' : remembered }], isError: false, pid: process.pid });
+      return;
+    }
     fs.appendFileSync(startedPath, `${process.pid}\n`);
     const gatePath = path.join(root, String(message.params.arguments.gate));
     while (!fs.existsSync(gatePath)) Atomics.wait(sleeper, 0, 0, 20);
@@ -131,6 +145,19 @@ rl.on('line', (line) => {
         "maxInFlightPerWorker": 1,
         "queueTimeoutMs": 5000
       }}
+    }},
+    "project-probe": {{
+      "enabled": true,
+      "type": "stdio",
+      "command": "node",
+      "args": ["{escaped_script}", "{escaped_root}"],
+      "execution": {{
+        "mode": "project-isolated",
+        "affinity": ["project"],
+        "maxWorkers": 1,
+        "maxInFlightPerWorker": 1,
+        "queueTimeoutMs": 5000
+      }}
     }}
   }}
 }}"#,
@@ -145,7 +172,7 @@ rl.on('line', (line) => {
   "profiles": {
     "runtime": {
       "default": "safe",
-      "profiles": { "safe": { "description": "Safe", "serverOverrides": { "pool-probe": true, "isolated-probe": true } } }
+      "profiles": { "safe": { "description": "Safe", "serverOverrides": { "pool-probe": true, "isolated-probe": true, "project-probe": true } } }
     }
   },
   "servers": {
@@ -162,6 +189,15 @@ rl.on('line', (line) => {
       "execution": {
         "mode": "session-isolated",
         "affinity": ["client", "chat"],
+        "maxWorkers": 1,
+        "maxInFlightPerWorker": 1,
+        "queueTimeoutMs": 5000
+      }
+    },
+    "project-probe": {
+      "execution": {
+        "mode": "project-isolated",
+        "affinity": ["project"],
         "maxWorkers": 1,
         "maxInFlightPerWorker": 1,
         "queueTimeoutMs": 5000
@@ -557,6 +593,162 @@ fn env_var_names_accept_codex_local_object_entries_and_skip_remote_entries() {
             "DEFAULT_LOCAL_TOKEN".to_string(),
         ]
     );
+}
+
+#[test]
+fn project_isolated_upstream_keeps_state_within_project_and_never_crosses_projects() {
+    let _environment = ScopedEnvRemoval::new(&[
+        "MCPACE_MCP_SETTINGS",
+        "MCPACE_MCP_SETTINGS_DIRS",
+        "MCPACE_ALLOW_UNKNOWN_UPSTREAM_TOOLS",
+    ]);
+    assert!(
+        std::process::Command::new("node")
+            .arg("-v")
+            .output()
+            .is_ok_and(|output| output.status.success()),
+        "Node is required for the live project-isolation acceptance test"
+    );
+
+    let root = temp_root();
+    write_pool_concurrency_server_config(&root);
+    let pool = UpstreamSessionPool::with_max_sessions(4);
+    let context = |project: Option<&str>, client: &str, session: &str| UpstreamLeaseContext {
+        client_id: Some(client.to_string()),
+        session_id: Some(session.to_string()),
+        project_root: project.map(str::to_string),
+        ..Default::default()
+    };
+    let run = |tool: &str, args: JsonValue, ctx: &UpstreamLeaseContext| {
+        call_tool_with_pooled_context(
+            &root,
+            "project-probe",
+            tool,
+            &args,
+            Some(10_000),
+            Some(ctx),
+            &pool,
+        )
+        .unwrap_or_else(|error| panic!("project-probe {tool} failed: {error}"))
+    };
+    let result_text = |value: &JsonValue| {
+        json_helpers::array_at_path(value, &["upstreamResult", "content"])
+            .and_then(|items| items.first())
+            .and_then(|item| item.get("text"))
+            .and_then(JsonValue::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let pid = |value: &JsonValue| {
+        json_helpers::value_at_path(value, &["upstreamResult", "pid"])
+            .and_then(JsonValue::as_i64)
+            .expect("real upstream PID")
+    };
+
+    let missing = call_tool_with_pooled_context(
+        &root,
+        "project-probe",
+        "recall",
+        &empty_object(),
+        Some(10_000),
+        Some(&context(None, "cursor", "chat-a")),
+        &pool,
+    )
+    .expect_err("project-isolated tool must deny requests without project affinity");
+    assert!(
+        missing.contains("project"),
+        "unexpected missing-affinity rejection: {missing}"
+    );
+
+    let project_a = context(Some("project-a"), "cursor", "chat-1");
+    let project_b = context(Some("project-b"), "cursor", "chat-2");
+    let other_client_same_project = context(Some("project-a"), "codex", "chat-3");
+
+    let a_write = run(
+        "remember",
+        JsonValue::object([("value", JsonValue::string("secret-A"))]),
+        &project_a,
+    );
+    let b_empty = run("recall", empty_object(), &project_b);
+    assert_eq!(
+        result_text(&b_empty),
+        "<empty>",
+        "state from A leaked into B"
+    );
+    assert_ne!(
+        pid(&a_write),
+        pid(&b_empty),
+        "distinct projects must own separate OS worker processes"
+    );
+
+    let b_write = run(
+        "remember",
+        JsonValue::object([("value", JsonValue::string("secret-B"))]),
+        &project_b,
+    );
+    let a_read = run("recall", empty_object(), &other_client_same_project);
+    assert_eq!(
+        result_text(&a_read),
+        "secret-A",
+        "same project must reuse its own stateful worker"
+    );
+    assert_eq!(
+        pid(&a_write),
+        pid(&a_read),
+        "same project unexpectedly received a fresh worker"
+    );
+    assert_eq!(
+        json_helpers::bool_at_path(&a_read, &["sessionPoolHit"]),
+        Some(true)
+    );
+    let b_read = run("recall", empty_object(), &project_b);
+    assert_eq!(
+        result_text(&b_read),
+        "secret-B",
+        "state from A replaced B's state"
+    );
+    assert_eq!(pid(&b_write), pid(&b_read));
+    assert_eq!(
+        pool.session_count(),
+        2,
+        "two projects must have exactly two worker sessions"
+    );
+
+    // Hold both stateful workers inside actual MCP tools simultaneously.
+    // A global scheduler mutex would prevent the second tool from starting.
+    // Release the gate even on timeout, before making any assertion, so an
+    // unsuccessful test never strands an owned child process.
+    let (started, a_block, b_block) = thread::scope(|scope| {
+        let a = scope.spawn(|| {
+            run(
+                "block",
+                JsonValue::object([("gate", JsonValue::string("release-project-both"))]),
+                &project_a,
+            )
+        });
+        let b = scope.spawn(|| {
+            run(
+                "block",
+                JsonValue::object([("gate", JsonValue::string("release-project-both"))]),
+                &project_b,
+            )
+        });
+        let started =
+            wait_for_started_pids(&root.join("started-pids.txt"), 2, Duration::from_secs(6));
+        fs::write(root.join("release-project-both"), "release").unwrap();
+        (started, a.join().unwrap(), b.join().unwrap())
+    });
+    assert_eq!(
+        started.len(),
+        2,
+        "different projects must enter blocked tools concurrently"
+    );
+    assert_ne!(started[0], started[1]);
+    assert_eq!(pid(&a_block), pid(&a_write));
+    assert_eq!(pid(&b_block), pid(&b_write));
+
+    drop(pool);
+    let _ = fs::remove_dir_all(root);
 }
 
 #[test]

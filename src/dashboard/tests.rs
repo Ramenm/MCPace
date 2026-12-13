@@ -1135,14 +1135,6 @@ fn http_upstream_lease_context_derives_affinity_from_metadata_and_headers() {
         &JsonValue::object([
             ("clientId", JsonValue::string("explicit-client")),
             ("sessionId", JsonValue::string("explicit-session")),
-            (
-                "allowToolRiskClasses",
-                JsonValue::array([JsonValue::string("custom-risk")]),
-            ),
-            (
-                "allowArguments",
-                JsonValue::array([JsonValue::string("allowCustomRisk")]),
-            ),
         ]),
         Some(&request),
     )
@@ -1155,10 +1147,25 @@ fn http_upstream_lease_context_derives_affinity_from_metadata_and_headers() {
         explicit_context.session_id.as_deref(),
         Some("explicit-session")
     );
-    assert!(explicit_context
-        .allowed_tool_risk_classes
-        .contains("custom-risk"));
-    assert!(explicit_context.allow_arguments.contains("allowCustomRisk"));
+    assert!(explicit_context.allowed_tool_risk_classes.is_empty());
+    assert!(explicit_context.allow_arguments.is_empty());
+
+    // A caller can supply context identity, but cannot mint its own risk grants.
+    for grant in [
+        JsonValue::object([(
+            "allowToolRiskClasses",
+            JsonValue::array([JsonValue::string("custom-risk")]),
+        )]),
+        JsonValue::object([(
+            "allowArguments",
+            JsonValue::array([JsonValue::string("allowCustomRisk")]),
+        )]),
+        JsonValue::object([("allowUnknownTool", JsonValue::bool(true))]),
+    ] {
+        let error = super::http_upstream_lease_context(&grant, Some(&request))
+            .expect_err("untrusted risk grant must be refused");
+        assert!(error.contains("not approval authority"), "{error}");
+    }
 }
 
 #[test]
@@ -1499,6 +1506,54 @@ fn dashboard_serves_root_and_overview() {
     assert!(ping_response.contains("\"action\": \"ping\""));
     assert!(ping_response.contains("\"status\": \"ok\""));
 
+    assert_eq!(handle.join().unwrap(), 0);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn http_handshake_era_server_does_not_claim_modern_version_capability() {
+    let _local_server_guard = crate::LOCAL_SERVER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let root = temp_root();
+    write_minimal_config(&root);
+
+    let listener = bind_loopback_test_listener();
+    let addr = listener.local_addr().unwrap();
+    let server_root = root.clone();
+    let handle = thread::spawn(move || {
+        let mut stderr = Vec::new();
+        let config = test_config(server_root, Some(1), super::ServeSurface::UnifiedServe);
+        serve_listener(listener, config, &mut stderr)
+    });
+
+    let body = r#"{"jsonrpc":"2.0","id":71,"method":"tools/list"}"#;
+    let mut stream = connect_to_test_listener(addr);
+    write!(
+        stream,
+        "POST /mcp HTTP/1.1\r\nHost: {}\r\nAccept: application/json, text/event-stream\r\nContent-Type: application/json\r\nMCP-Protocol-Version: 2026-07-28\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        addr,
+        body.len(),
+        body
+    ).unwrap();
+    stream.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    assert!(
+        response.starts_with("HTTP/1.1 400 Bad Request"),
+        "{response}"
+    );
+    assert!(
+        response.contains("unsupported MCP-Protocol-Version header"),
+        "{response}"
+    );
+    let (_, body) = response.split_once("\r\n\r\n").expect("HTTP response body");
+    let parsed = crate::json::parse_str(body.trim()).expect("JSON-RPC error body");
+    assert_eq!(
+        json_helpers::value_at_path(&parsed, &["error", "code"]).and_then(JsonValue::as_i64),
+        Some(crate::mcp_protocol::ERROR_INVALID_REQUEST),
+        "a handshake-only server must not identify itself as a modern server"
+    );
     assert_eq!(handle.join().unwrap(), 0);
     let _ = fs::remove_dir_all(root);
 }

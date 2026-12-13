@@ -33,11 +33,33 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version-file: .python-version
       - run: npm ci --ignore-scripts --no-audit --no-fund --omit=optional
       # Preserve the full CI policy/smoke suite in every Node lane while the
       # Rust matrix below owns the native build and live-runtime proofs.
       - run: npm run check:ci -- --skip-native-proofs
       - run: npm run pack:npm:dry-run
+
+  node-stress:
+    name: node stress / linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version-file: .python-version
+      - run: npm ci --ignore-scripts --no-audit --no-fund --omit=optional
+      - run: npm run test:npm:reverse
+      - run: npm run test:npm:shuffle -- --seed 20260729
 
   source-bundle:
     name: source bundle
@@ -51,6 +73,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version-file: .python-version
       - run: npm ci --ignore-scripts --no-audit --no-fund --omit=optional
       - run: npm run build:release-artifacts
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -74,6 +99,9 @@ jobs:
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
         with:
           node-version-file: .nvmrc
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version-file: .python-version
       - uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff
         with:
           components: rustfmt, clippy

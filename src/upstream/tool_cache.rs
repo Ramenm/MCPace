@@ -406,7 +406,8 @@ fn feed_stable_hash(hash: &mut u64, bytes: &[u8]) {
 
 fn u128_at_path(value: &JsonValue, path: &[&str]) -> Option<u128> {
     match json_helpers::value_at_path(value, path)? {
-        JsonValue::Number(value) | JsonValue::String(value) => value.parse::<u128>().ok(),
+        JsonValue::Number(value) => value.as_u128(),
+        JsonValue::String(value) => value.parse::<u128>().ok(),
         _ => None,
     }
 }

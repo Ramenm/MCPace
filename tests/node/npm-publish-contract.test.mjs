@@ -72,7 +72,14 @@ test("npm publish contract detects missing native package artifacts before relea
 	const report = parseJson(result.stdout, "publish contract output");
 	assert.equal(report.schema, "mcpace.npmPublishContract.v1");
 	assert.equal(report.mainPackageName, "@mcpace/cli");
-	assert.equal(report.enabledTargetCount, 6);
+	const releaseTargets = parseJson(
+		fs.readFileSync(path.join(repoRoot, "release-targets.json"), "utf8"),
+		"release-targets.json",
+	);
+	const enabledTargets = (releaseTargets.targets || []).filter(
+		(target) => target.publishEnabled !== false,
+	);
+	assert.equal(report.enabledTargetCount, enabledTargets.length);
 	assert.equal(
 		report.versionAlignment?.drift.length,
 		0,
@@ -95,8 +102,19 @@ test("npm publish contract detects missing native package artifacts before relea
 	);
 	assert.equal(
 		report.binaryPackageGaps.length,
-		6,
+		enabledTargets.length,
 		"all enabled native target packages must be accounted for before publish",
+	);
+	assert.deepEqual(
+		report.binaryPackageGaps.map((gap) => gap.packageName).sort(),
+		enabledTargets
+			.map((target) => target.npmPackage || target.packageName)
+			.sort(),
+	);
+	assert.equal(report.binaryPackageProof.length, enabledTargets.length);
+	assert.equal(
+		new Set(report.binaryPackageProof.map((entry) => entry.packageName)).size,
+		report.binaryPackageProof.length,
 	);
 	assert.ok(
 		report.binaryPackageGaps.every((gap) =>

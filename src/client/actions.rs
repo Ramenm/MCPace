@@ -121,8 +121,8 @@ fn build_plan_struct(
     }
     Ok(build_plan(
         root_path.display().to_string(),
-        doctor::read_config_version(root_path),
-        read_client_key_name(root_path),
+        doctor::read_config_version(root_path)?,
+        read_client_key_name(root_path)?,
         context,
         client_target,
         &server_records,
@@ -187,8 +187,20 @@ pub(super) fn run_export(
 
     let plan = build_plan(
         root_path.display().to_string(),
-        doctor::read_config_version(&root_path),
-        read_client_key_name(&root_path),
+        match doctor::read_config_version(&root_path) {
+            Ok(version) => version,
+            Err(reason) => {
+                diagnostics::stderr_line(stderr, format_args!("{}", reason));
+                return 1;
+            }
+        },
+        match read_client_key_name(&root_path) {
+            Ok(name) => name,
+            Err(reason) => {
+                diagnostics::stderr_line(stderr, format_args!("{}", reason));
+                return 1;
+            }
+        },
         context,
         Some(client_target),
         &server_records,
@@ -271,8 +283,20 @@ pub(super) fn run_install(
 
     let plan = build_plan(
         root_path.display().to_string(),
-        doctor::read_config_version(&root_path),
-        read_client_key_name(&root_path),
+        match doctor::read_config_version(&root_path) {
+            Ok(version) => version,
+            Err(reason) => {
+                diagnostics::stderr_line(stderr, format_args!("{}", reason));
+                return 1;
+            }
+        },
+        match read_client_key_name(&root_path) {
+            Ok(name) => name,
+            Err(reason) => {
+                diagnostics::stderr_line(stderr, format_args!("{}", reason));
+                return 1;
+            }
+        },
         context,
         Some(client_target),
         &server_records,
@@ -491,8 +515,20 @@ fn run_install_all(
 
         let plan = build_plan(
             root_path.display().to_string(),
-            doctor::read_config_version(&root_path),
-            read_client_key_name(&root_path),
+            match doctor::read_config_version(&root_path) {
+                Ok(version) => version,
+                Err(reason) => {
+                    diagnostics::stderr_line(stderr, format_args!("{}", reason));
+                    return 1;
+                }
+            },
+            match read_client_key_name(&root_path) {
+                Ok(name) => name,
+                Err(reason) => {
+                    diagnostics::stderr_line(stderr, format_args!("{}", reason));
+                    return 1;
+                }
+            },
             context,
             Some(target),
             &server_records,
@@ -570,11 +606,23 @@ fn run_install_all(
     }
 }
 
-pub(super) fn read_client_key_name(root_path: &Path) -> Option<String> {
+pub(super) fn read_client_key_name(root_path: &Path) -> Result<Option<String>, String> {
     let config_path = root_path.join("mcpace.config.json");
-    let config = json_helpers::read_json_file(&config_path).ok()?;
-    json_helpers::string_at_path(&config, &["client", "keyName"])
-        .map(|value| value.trim().to_string())
+    if !config_path.exists() {
+        return Ok(None);
+    }
+    let config = json_helpers::read_json_file(&config_path).map_err(|error| {
+        format!(
+            "failed to read primary MCPace configuration {}: {error}",
+            config_path.display()
+        )
+    })?;
+    Ok(
+        json_helpers::string_at_path(&config, &["client", "keyName"])
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string),
+    )
 }
 
 fn prefer_local_http_when_supported(

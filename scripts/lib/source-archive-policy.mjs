@@ -9,7 +9,11 @@ export const FORBIDDEN_SOURCE_ARCHIVE_PREFIXES = Object.freeze([
 	"reports/runtime",
 	"reports/local",
 	".artifacts",
+	".mainhub",
+	".omc",
+	".omx",
 	".pi-subagents",
+	".playwright-mcp",
 	".runtime",
 ]);
 
@@ -27,6 +31,8 @@ export const FORBIDDEN_SOURCE_ARCHIVE_EXTENSIONS = Object.freeze([
 	".sqlite",
 	".sqlite3",
 	".db",
+	".pyc",
+	".pyo",
 ]);
 
 export const FORBIDDEN_SOURCE_ARCHIVE_PATTERNS = Object.freeze([
@@ -39,14 +45,43 @@ export const FORBIDDEN_SOURCE_ARCHIVE_PATTERNS = Object.freeze([
 	/(?:^|\/)hub\/(?:leases|state)\.json$/i,
 	/(?:^|\/)serve\/state\.json$/i,
 	/(?:^|\/)[^/]+\.partial\.jsonl$/i,
+	/(?:^|\/)__pycache__(?:\/|$)/i,
 ]);
 
 export function normalizeArchivePath(value) {
 	return String(value || "")
 		.replace(/\\/g, "/")
-		.replace(/^\.\/+/, "")
-		.replace(/^\/+/g, "")
-		.replace(/\/+/g, "/");
+		.replace(/\/+/g, "/")
+		.replace(/^\/+/, "")
+		.replace(/^(?:\.\/)+/, "");
+}
+
+function archivePathSyntaxIssue(value) {
+	if (typeof value !== "string" || value.length === 0) {
+		return "invalid archive path: path must not be empty";
+	}
+	if (/[\u0000-\u001f\u007f]/.test(value)) {
+		return "invalid archive path: path must not contain control characters";
+	}
+	if (
+		/^[\\/]/.test(value) ||
+		path.posix.isAbsolute(value) ||
+		/^[A-Za-z]:[\\/]/.test(value) ||
+		/^\\\\/.test(value)
+	) {
+		return "invalid archive path: path must be relative";
+	}
+	const parts = value.split(/[\\/]/);
+	if (parts.some((part) => part.length === 0)) {
+		return "invalid archive path: path must not contain an empty path segment";
+	}
+	if (parts.some((part) => part === "." || part === "..")) {
+		return "invalid archive path: path must not contain . or .. segment";
+	}
+	if (parts.some((part) => /^[A-Za-z]:$/.test(part))) {
+		return "invalid archive path: path must be relative";
+	}
+	return null;
 }
 
 function stripSingleRoot(pathValue) {
@@ -61,6 +96,8 @@ function prefixMatch(relativePath, prefix) {
 }
 
 export function sourceArchivePolicyIssue(entryPath, options = {}) {
+	const syntaxIssue = archivePathSyntaxIssue(entryPath);
+	if (syntaxIssue) return syntaxIssue;
 	const normalized = normalizeArchivePath(entryPath);
 	const candidates =
 		options.allowSingleRoot === false

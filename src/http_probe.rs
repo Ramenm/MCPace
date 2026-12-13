@@ -220,12 +220,11 @@ pub(crate) fn raw_response_until(
         .to_socket_addrs()
         .map_err(|error| format!("resolve {}:{}: {}", probe_host, port, error))?
         .collect::<Vec<_>>();
-    if addrs.is_empty() {
-        return Err(HttpProbeError::new(format!(
-            "{}:{} resolved to no addresses",
-            probe_host, port
-        )));
-    }
+    // Validate every DNS result before attempting any connection. In
+    // particular, an apparently public hostname must not resolve into a
+    // loopback, private network or cloud metadata IP during this request.
+    crate::http_client::validate_outbound_addresses(&probe_host, addrs.iter().copied())
+        .map_err(|error| HttpProbeError::new(error))?;
 
     let mut last_error = None;
     for addr in addrs {

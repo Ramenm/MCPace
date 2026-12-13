@@ -1,0 +1,438 @@
+{
+  "schema": "mcpace.outboundPolicyCorpus.v1",
+  "profiles": [
+    "local-loopback-only",
+    "remote-public-only",
+    "private-network-explicit"
+  ],
+  "cases": [
+    {
+      "name": "ipv4 unspecified",
+      "input": "0.0.0.0",
+      "family": "ipv4",
+      "canonical": "0.0.0.0",
+      "class": "unspecified",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv4 loopback lower bound",
+      "input": "127.0.0.1",
+      "family": "ipv4",
+      "canonical": "127.0.0.1",
+      "class": "loopback",
+      "allowedBy": [
+        "local-loopback-only"
+      ]
+    },
+    {
+      "name": "ipv4 loopback upper bound",
+      "input": "127.255.255.255",
+      "family": "ipv4",
+      "canonical": "127.255.255.255",
+      "class": "loopback",
+      "allowedBy": [
+        "local-loopback-only"
+      ]
+    },
+    {
+      "name": "ipv4 private 10 slash 8",
+      "input": "10.0.0.1",
+      "family": "ipv4",
+      "canonical": "10.0.0.1",
+      "class": "private",
+      "allowedBy": [
+        "private-network-explicit"
+      ]
+    },
+    {
+      "name": "ipv4 private 172 slash 12 lower bound",
+      "input": "172.16.0.0",
+      "family": "ipv4",
+      "canonical": "172.16.0.0",
+      "class": "private",
+      "allowedBy": [
+        "private-network-explicit"
+      ]
+    },
+    {
+      "name": "ipv4 private 172 slash 12 upper bound",
+      "input": "172.31.255.255",
+      "family": "ipv4",
+      "canonical": "172.31.255.255",
+      "class": "private",
+      "allowedBy": [
+        "private-network-explicit"
+      ]
+    },
+    {
+      "name": "ipv4 public next to private 172 slash 12",
+      "input": "172.32.0.0",
+      "family": "ipv4",
+      "canonical": "172.32.0.0",
+      "class": "public",
+      "allowedBy": [
+        "remote-public-only"
+      ]
+    },
+    {
+      "name": "ipv4 private 192 slash 16",
+      "input": "192.168.1.1",
+      "family": "ipv4",
+      "canonical": "192.168.1.1",
+      "class": "private",
+      "allowedBy": [
+        "private-network-explicit"
+      ]
+    },
+    {
+      "name": "ipv4 link local",
+      "input": "169.254.169.254",
+      "family": "ipv4",
+      "canonical": "169.254.169.254",
+      "class": "link-local",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv4 shared address space",
+      "input": "100.100.100.200",
+      "family": "ipv4",
+      "canonical": "100.100.100.200",
+      "class": "shared",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv4 protocol assignment",
+      "input": "192.0.0.1",
+      "family": "ipv4",
+      "canonical": "192.0.0.1",
+      "class": "reserved",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv4 documentation one",
+      "input": "192.0.2.1",
+      "family": "ipv4",
+      "canonical": "192.0.2.1",
+      "class": "documentation",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv4 documentation two",
+      "input": "198.51.100.42",
+      "family": "ipv4",
+      "canonical": "198.51.100.42",
+      "class": "documentation",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv4 documentation three",
+      "input": "203.0.113.9",
+      "family": "ipv4",
+      "canonical": "203.0.113.9",
+      "class": "documentation",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv4 benchmark",
+      "input": "198.18.0.1",
+      "family": "ipv4",
+      "canonical": "198.18.0.1",
+      "class": "benchmark",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv4 multicast",
+      "input": "224.0.0.1",
+      "family": "ipv4",
+      "canonical": "224.0.0.1",
+      "class": "multicast",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv4 reserved",
+      "input": "240.0.0.1",
+      "family": "ipv4",
+      "canonical": "240.0.0.1",
+      "class": "reserved",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv4 broadcast",
+      "input": "255.255.255.255",
+      "family": "ipv4",
+      "canonical": "255.255.255.255",
+      "class": "broadcast",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv4 public",
+      "input": "8.8.8.8",
+      "family": "ipv4",
+      "canonical": "8.8.8.8",
+      "class": "public",
+      "allowedBy": [
+        "remote-public-only"
+      ]
+    },
+    {
+      "name": "ipv6 unspecified",
+      "input": "::",
+      "family": "ipv6",
+      "canonical": "::",
+      "class": "unspecified",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv6 loopback",
+      "input": "0:0:0:0:0:0:0:1",
+      "family": "ipv6",
+      "canonical": "::1",
+      "class": "loopback",
+      "allowedBy": [
+        "local-loopback-only"
+      ]
+    },
+    {
+      "name": "ipv6 unique local lower half",
+      "input": "fc00::1",
+      "family": "ipv6",
+      "canonical": "fc00::1",
+      "class": "unique-local",
+      "allowedBy": [
+        "private-network-explicit"
+      ]
+    },
+    {
+      "name": "ipv6 unique local upper half",
+      "input": "fd12:3456:789a::1",
+      "family": "ipv6",
+      "canonical": "fd12:3456:789a::1",
+      "class": "unique-local",
+      "allowedBy": [
+        "private-network-explicit"
+      ]
+    },
+    {
+      "name": "ipv6 link local",
+      "input": "fe80::1",
+      "family": "ipv6",
+      "canonical": "fe80::1",
+      "class": "link-local",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv6 multicast",
+      "input": "ff02::1",
+      "family": "ipv6",
+      "canonical": "ff02::1",
+      "class": "multicast",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv6 documentation",
+      "input": "2001:0db8:0000:0000:0000:0000:0000:0001",
+      "family": "ipv6",
+      "canonical": "2001:db8::1",
+      "class": "documentation",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv6 discard only",
+      "input": "100::1",
+      "family": "ipv6",
+      "canonical": "100::1",
+      "class": "reserved",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv6 public",
+      "input": "2606:4700:4700::1111",
+      "family": "ipv6",
+      "canonical": "2606:4700:4700::1111",
+      "class": "public",
+      "allowedBy": [
+        "remote-public-only"
+      ]
+    },
+    {
+      "name": "ipv4 globally reachable PCP anycast",
+      "input": "192.0.0.9",
+      "family": "ipv4",
+      "canonical": "192.0.0.9",
+      "class": "public",
+      "allowedBy": [
+        "remote-public-only"
+      ]
+    },
+    {
+      "name": "ipv4 globally reachable TURN anycast",
+      "input": "192.0.0.10",
+      "family": "ipv4",
+      "canonical": "192.0.0.10",
+      "class": "public",
+      "allowedBy": [
+        "remote-public-only"
+      ]
+    },
+    {
+      "name": "ipv6 well known NAT64 public",
+      "input": "64:ff9b::8.8.8.8",
+      "family": "ipv6",
+      "canonical": "64:ff9b::808:808",
+      "class": "public",
+      "translatedFrom": "8.8.8.8",
+      "allowedBy": [
+        "remote-public-only"
+      ]
+    },
+    {
+      "name": "ipv6 well known NAT64 metadata",
+      "input": "64:ff9b::169.254.169.254",
+      "family": "ipv6",
+      "canonical": "64:ff9b::a9fe:a9fe",
+      "class": "link-local",
+      "translatedFrom": "169.254.169.254",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv6 local use translation prefix",
+      "input": "64:ff9b:1::1",
+      "family": "ipv6",
+      "canonical": "64:ff9b:1::1",
+      "class": "reserved",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv6 discard dummy prefix",
+      "input": "100:0:0:1::1",
+      "family": "ipv6",
+      "canonical": "100:0:0:1::1",
+      "class": "reserved",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv6 globally reachable PCP anycast",
+      "input": "2001:1::1",
+      "family": "ipv6",
+      "canonical": "2001:1::1",
+      "class": "public",
+      "allowedBy": [
+        "remote-public-only"
+      ]
+    },
+    {
+      "name": "ipv6 unassigned protocol block neighbor",
+      "input": "2001:1::4",
+      "family": "ipv6",
+      "canonical": "2001:1::4",
+      "class": "reserved",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv6 benchmarking",
+      "input": "2001:2::1",
+      "family": "ipv6",
+      "canonical": "2001:2::1",
+      "class": "benchmark",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv6 ORCHIDv2 globally reachable",
+      "input": "2001:20::1",
+      "family": "ipv6",
+      "canonical": "2001:20::1",
+      "class": "public",
+      "allowedBy": [
+        "remote-public-only"
+      ]
+    },
+    {
+      "name": "ipv6 DET globally reachable",
+      "input": "2001:30::1",
+      "family": "ipv6",
+      "canonical": "2001:30::1",
+      "class": "public",
+      "allowedBy": [
+        "remote-public-only"
+      ]
+    },
+    {
+      "name": "ipv6 modern documentation prefix",
+      "input": "3fff::1",
+      "family": "ipv6",
+      "canonical": "3fff::1",
+      "class": "documentation",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv6 SRv6 SID prefix not global",
+      "input": "5f00::1",
+      "family": "ipv6",
+      "canonical": "5f00::1",
+      "class": "reserved",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv6 site local reserved",
+      "input": "fec0::1",
+      "family": "ipv6",
+      "canonical": "fec0::1",
+      "class": "reserved",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv6 unallocated address space",
+      "input": "400::1",
+      "family": "ipv6",
+      "canonical": "400::1",
+      "class": "reserved",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv4 mapped ipv6 loopback",
+      "input": "::ffff:127.0.0.1",
+      "family": "ipv6",
+      "canonical": "::ffff:7f00:1",
+      "class": "loopback",
+      "mappedFrom": "127.0.0.1",
+      "allowedBy": [
+        "local-loopback-only"
+      ]
+    },
+    {
+      "name": "ipv4 mapped ipv6 link local metadata",
+      "input": "0:0:0:0:0:ffff:169.254.169.254",
+      "family": "ipv6",
+      "canonical": "::ffff:a9fe:a9fe",
+      "class": "link-local",
+      "mappedFrom": "169.254.169.254",
+      "allowedBy": []
+    },
+    {
+      "name": "ipv4 mapped ipv6 public",
+      "input": "::ffff:8.8.8.8",
+      "family": "ipv6",
+      "canonical": "::ffff:808:808",
+      "class": "public",
+      "mappedFrom": "8.8.8.8",
+      "allowedBy": [
+        "remote-public-only"
+      ]
+    }
+  ],
+  "invalidInputs": [
+    "",
+    " 127.0.0.1",
+    "127.0.0.1 ",
+    "127.000.000.001",
+    "256.0.0.1",
+    "1.2.3",
+    "1.2.3.4.5",
+    "localhost",
+    "[::1]",
+    "fe80::1%eth0",
+    "1::2::3",
+    "gggg::1",
+    "::ffff:999.1.1.1"
+  ]
+}

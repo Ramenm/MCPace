@@ -1,0 +1,8 @@
+{
+  "schema": "mcpace.releaseProfile.v1",
+  "name": "lab",
+  "description": "Extended classification corpus and research source",
+  "extends": ["core"],
+  "manifests": ["release-manifest.lab.json"],
+  "archiveLabel": "lab"
+}

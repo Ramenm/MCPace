@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import path from "node:path";
 import process from "node:process";
-import { spawnSync } from "node:child_process";
+import { runCiSequence } from "./lib/ci-sequence-runner.mjs";
+import { runCiStep } from "./lib/ci-step-runner.mjs";
 import { repoRoot } from "./lib/project-metadata.mjs";
 import { childEnvForCommand } from "./lib/safe-child-env.mjs";
 import {
@@ -62,8 +63,56 @@ export const CI_STEPS = Object.freeze([
 		),
 	},
 	{
+		label: "check:network-boundaries",
+		...nodeScript(
+			"scripts/network-boundary-audit.mjs",
+			["--json", "--enforce"],
+			SHORT_TIMEOUT_MS,
+		),
+	},
+	{
+		label: "check:application-architecture",
+		...nodeScript(
+			"scripts/application-architecture-audit.mjs",
+			["--json", "--enforce"],
+			SHORT_TIMEOUT_MS,
+		),
+	},
+	{
+		label: "check:approval-authority",
+		...nodeScript(
+			"scripts/approval-authority-audit.mjs",
+			["--json", "--enforce"],
+			SHORT_TIMEOUT_MS,
+		),
+	},
+	{
+		label: "check:state-durability",
+		...nodeScript(
+			"scripts/state-durability-audit.mjs",
+			["--json", "--enforce"],
+			SHORT_TIMEOUT_MS,
+		),
+	},
+	{
+		label: "check:nginx-proxy",
+		...nodeScript(
+			"scripts/check-nginx-proxy-contract.mjs",
+			["--self-test", "--json"],
+			SHORT_TIMEOUT_MS,
+		),
+	},
+	{
 		label: "test:npm",
-		...nodeScript("scripts/run-node-tests.mjs", ["--quiet"]),
+		...nodeScript("scripts/run-node-tests-standard.mjs"),
+	},
+	{
+		label: "check:test-quality",
+		...nodeScript(
+			"scripts/test-quality-audit.mjs",
+			["--json", "--check"],
+			SHORT_TIMEOUT_MS,
+		),
 	},
 	{
 		label: "check:platform",
@@ -223,54 +272,25 @@ function printJson(payload) {
 	process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
 }
 
-function spawnStep(step) {
-	if (commandNeedsShell(step.command)) {
-		return spawnSync(
-			windowsCommandShell(),
-			["/d", "/s", "/c", step.command, ...step.args],
-			{
-				cwd: repoRoot,
-				env: childEnvForCommand(step.command),
-				stdio: "inherit",
-				shell: false,
-				windowsHide: true,
-				timeout: step.timeoutMs,
-				killSignal: "SIGKILL",
-			},
-		);
-	}
-	return spawnSync(step.command, step.args, {
+async function runStep(step) {
+	const needsShell = commandNeedsShell(step.command);
+	const invocation = needsShell
+		? {
+			...step,
+			command: windowsCommandShell(),
+			args: ["/d", "/s", "/c", step.command, ...step.args],
+		}
+		: step;
+	const result = await runCiStep(invocation, {
 		cwd: repoRoot,
 		env: childEnvForCommand(step.command),
-		stdio: "inherit",
-		shell: false,
+		mirrorOutput: true,
 		windowsHide: true,
-		timeout: step.timeoutMs,
-		killSignal: "SIGKILL",
 	});
+	return Object.freeze({ ...result, command: displayCommand(step) });
 }
 
-function runStep(step) {
-	const startedAt = Date.now();
-	process.stdout.write(`\n==> ${step.label}: ${displayCommand(step)}\n`);
-	const result = spawnStep(step);
-	const durationMs = Date.now() - startedAt;
-	return {
-		label: step.label,
-		command: displayCommand(step),
-		status: result.status,
-		signal: result.signal,
-		error: result.error?.message || null,
-		timedOut:
-			result.error?.code === "ETIMEDOUT" ||
-			result.signal === "SIGKILL" ||
-			result.signal === "SIGTERM",
-		timeoutMs: step.timeoutMs,
-		durationMs,
-	};
-}
-
-function main() {
+async function main() {
 	const args = parseArgs(process.argv.slice(2));
 	const steps = selectedSteps(args);
 	if (args.list) {
@@ -291,38 +311,40 @@ function main() {
 		return 0;
 	}
 
-	const results = [];
-	for (const step of steps) {
-		const result = runStep(step);
-		results.push(result);
-		if (result.status !== 0 || result.signal || result.error) {
-			const reason = result.timedOut
-				? `timed out after ${result.timeoutMs}ms`
-				: result.error ||
-					`exit status ${result.status ?? "<null>"}${result.signal ? ` signal ${result.signal}` : ""}`;
-			process.stderr.write(`\nFAIL check:ci step ${step.label}: ${reason}\n`);
-			if (args.json) {
-				printJson({
-					schema: "mcpace.ciEntrypoint.v1",
-					status: "fail",
-					failedStep: step.label,
-					results,
-				});
-			}
-			return result.status || 1;
+	const sequence = await runCiSequence(steps, {
+		runStep,
+		onStepStart(step) {
+			process.stdout.write(`\n==> ${step.label}: ${displayCommand(step)}\n`);
+		},
+	});
+	if (sequence.status === "fail") {
+		const result = sequence.results.at(-1);
+		const reason = result.timedOut
+			? `timed out after ${result.timeoutMs}ms`
+			: result.error ||
+				`exit status ${result.status ?? "<null>"}${result.signal ? ` signal ${result.signal}` : ""}`;
+		process.stderr.write(`\nFAIL check:ci step ${sequence.failedStep}: ${reason}\n`);
+		if (args.json) {
+			printJson({
+				schema: "mcpace.ciEntrypoint.v1",
+				status: "fail",
+				failedStep: sequence.failedStep,
+				results: sequence.results,
+			});
 		}
+		return sequence.exitCode;
 	}
 
 	process.stdout.write("\nPASS check:ci entrypoint\n");
 	if (args.json) {
-		printJson({ schema: "mcpace.ciEntrypoint.v1", status: "pass", results });
+		printJson({ schema: "mcpace.ciEntrypoint.v1", status: "pass", results: sequence.results });
 	}
 	return 0;
 }
 
 try {
-	process.exit(main());
+	process.exitCode = await main();
 } catch (error) {
 	process.stderr.write(`${error?.stack || error}\n`);
-	process.exit(1);
+	process.exitCode = 1;
 }

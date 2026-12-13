@@ -1,6 +1,6 @@
 {
   "schema": "mcpace.projectInventory.v1",
-  "generatedAt": "2026-07-18T10:00:31.136Z",
+  "generatedAt": "2026-10-15T20:11:59.566Z",
   "root": ".",
   "rootName": "mcpace",
   "commands": [
@@ -244,12 +244,12 @@
     ]
   },
   "counts": {
-    "rustFiles": 196,
-    "rustFunctions": 2643,
+    "rustFiles": 201,
+    "rustFunctions": 2681,
     "publicCommands": 10,
     "hiddenCompatibilityCommands": 6,
     "implementedPublicCommands": 10,
-    "duplicateFunctionNames": 126,
+    "duplicateFunctionNames": 127,
     "longRustFiles": 32
   },
   "npmLauncher": {
@@ -341,7 +341,7 @@
   "longRustFiles": [
     {
       "file": "src/dashboard/overview.rs",
-      "lines": 3325
+      "lines": 3338
     },
     {
       "file": "src/upstream/tests.rs",
@@ -349,15 +349,15 @@
     },
     {
       "file": "src/dashboard.rs",
-      "lines": 2879
+      "lines": 2892
     },
     {
       "file": "src/upstream/lease_runtime.rs",
-      "lines": 2769
+      "lines": 2770
     },
     {
       "file": "src/dashboard/tests.rs",
-      "lines": 2704
+      "lines": 2759
     },
     {
       "file": "src/server/loader.rs",
@@ -365,7 +365,7 @@
     },
     {
       "file": "src/serve.rs",
-      "lines": 2401
+      "lines": 2498
     },
     {
       "file": "src/setup.rs",
@@ -381,7 +381,7 @@
     },
     {
       "file": "src/mcp_server.rs",
-      "lines": 1499
+      "lines": 1513
     },
     {
       "file": "src/upstream.rs",
@@ -389,15 +389,15 @@
     },
     {
       "file": "src/hub/leases.rs",
-      "lines": 1348
-    },
-    {
-      "file": "src/mcp_server/tool_surface.rs",
-      "lines": 1174
+      "lines": 1399
     },
     {
       "file": "src/service.rs",
-      "lines": 1148
+      "lines": 1152
+    },
+    {
+      "file": "src/client/actions.rs",
+      "lines": 1123
     },
     {
       "file": "src/mcp_autoinstall.rs",
@@ -408,12 +408,12 @@
       "lines": 1113
     },
     {
-      "file": "src/client/actions.rs",
-      "lines": 1075
+      "file": "src/mcp_server/tool_surface.rs",
+      "lines": 1086
     },
     {
-      "file": "src/dashboard/http_tools.rs",
-      "lines": 1026
+      "file": "src/runtimepaths.rs",
+      "lines": 1047
     },
     {
       "file": "src/client_catalog.rs",
@@ -443,6 +443,7 @@
         "src/dashboard/response.rs (private)",
         "src/dashboard/response.rs (private)",
         "src/dashboard/response.rs (private)",
+        "src/doctor.rs (private)",
         "src/execution.rs (private)",
         "src/http_probe.rs (private)",
         "src/http_probe.rs (private)",
@@ -527,6 +528,7 @@
         "src/dashboard/http_session.rs (private)",
         "src/dashboard/overview.rs (private)",
         "src/dashboard/response.rs (private)",
+        "src/doctor.rs (private)",
         "src/execution.rs (private)",
         "src/http_client.rs (private)",
         "src/http_probe.rs (private)",
@@ -535,8 +537,6 @@
         "src/hub/runtime.rs (private)",
         "src/hub/status.rs (private)",
         "src/init.rs (private)",
-        "src/json.rs (private)",
-        "src/json_helpers.rs (private)",
         "src/lab/args.rs (private)",
         "src/lab/loader.rs (private)",
         "src/lib.rs (private)",
@@ -552,7 +552,6 @@
         "src/server/loader.rs (private)",
         "src/server/policy.rs (private)",
         "src/service.rs (private)",
-        "src/tool_result.rs (private)",
         "src/update.rs (private)",
         "src/update.rs (private)",
         "src/upstream/http_runtime.rs (private)",
@@ -1024,7 +1023,7 @@
     },
     {
       "file": "src/serve.rs",
-      "line": 2368,
+      "line": 2465,
       "text": "Err(\"background serve launch is not implemented for this platform\".to_string())"
     }
   ],
@@ -1712,9 +1711,9 @@
   },
   "assurance": {
     "present": true,
-    "overall": "pass",
+    "overall": "needs-live-rust-proof",
     "pass": 14,
-    "warn": 0,
+    "warn": 4,
     "fail": 0,
     "note": "Assurance report checks user-visible truth, safety boundaries, release reproducibility, and unverified Rust/live gates."
   }

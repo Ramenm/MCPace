@@ -4,6 +4,10 @@ import path from 'node:path';
 import process from 'node:process';
 import { repoRoot as defaultRepoRoot } from './lib/project-metadata.mjs';
 import { listWorkingTreeFiles } from './lib/repo-files.mjs';
+import { compareApplicationArchitectureBaseline, scanApplicationArchitecture } from './lib/rust-application-architecture-scan.mjs';
+import { compareApprovalAuthorityBaseline, scanApprovalAuthority } from './lib/rust-authority-scan.mjs';
+import { compareNetworkBoundaryBaseline, scanRustNetworkBoundaries } from './lib/rust-network-scan.mjs';
+import { compareStateDurabilityBaseline, scanStateDurability } from './lib/rust-state-durability-scan.mjs';
 
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'target', 'dist', '.artifacts']);
 const TEXT_EXTENSIONS = new Set([
@@ -231,6 +235,125 @@ function run() {
   const scripts = scriptMetrics(repoRoot, files);
   const lib = libSurface(repoRoot);
   const legacy = legacyMarkers(repoRoot, files);
+  const networkComparison = compareNetworkBoundaryBaseline(
+    scanRustNetworkBoundaries(repoRoot),
+    JSON.parse(readText(path.join(repoRoot, 'reports', 'network-boundary-baseline.json'))),
+  );
+  const networkCountsByKind = {};
+  const networkCountsByFile = {};
+  for (const finding of networkComparison.findings) {
+    networkCountsByKind[finding.kind] = (networkCountsByKind[finding.kind] ?? 0) + 1;
+    networkCountsByFile[finding.file] = (networkCountsByFile[finding.file] ?? 0) + 1;
+  }
+  const networkBoundary = {
+    status: networkComparison.status,
+    closureStatus: networkComparison.closureStatus,
+    occurrences: networkComparison.findings.length,
+    remainingRuntimeDebt: networkComparison.remainingRuntimeDebt,
+    unexpected: networkComparison.unexpected.length,
+    stale: networkComparison.stale.length,
+    baselineErrors: networkComparison.baselineErrors.length,
+    countsByKind: networkCountsByKind,
+    countsByFile: networkCountsByFile,
+    runtimeDebt: networkComparison.findings
+      .filter((finding) => finding.disposition === 'runtime-debt')
+      .map(({ id, kind, file, function: functionName, line, reason }) => ({
+        id, kind, file, function: functionName, line, reason,
+      })),
+  };
+  const applicationComparison = compareApplicationArchitectureBaseline(
+    scanApplicationArchitecture(repoRoot),
+    JSON.parse(readText(path.join(repoRoot, 'reports', 'application-architecture-baseline.json'))),
+  );
+  const applicationArchitecture = {
+    status: applicationComparison.status,
+    closureStatus: applicationComparison.closureStatus,
+    modules: applicationComparison.summary.modules,
+    edges: applicationComparison.summary.edges,
+    dependencyCycles: applicationComparison.summary.cycles,
+    cliBridges: applicationComparison.summary.cliBridges,
+    remainingRuntimeDebt: applicationComparison.remainingRuntimeDebt,
+    unexpected: applicationComparison.unexpected.length,
+    stale: applicationComparison.stale.length,
+    baselineErrors: applicationComparison.baselineErrors.length,
+    runtimeDebt: applicationComparison.findings
+      .filter((finding) => finding.disposition === 'runtime-debt')
+      .map((finding) => finding.kind === 'cli-bridge'
+        ? {
+            id: finding.id,
+            kind: finding.kind,
+            file: finding.file,
+            function: finding.function,
+            line: finding.line,
+            reason: finding.reason,
+          }
+        : {
+            id: finding.id,
+            kind: finding.kind,
+            members: finding.members,
+            reason: finding.reason,
+          }),
+  };
+  const approvalComparison = compareApprovalAuthorityBaseline(
+    scanApprovalAuthority(repoRoot),
+    JSON.parse(readText(path.join(repoRoot, 'reports', 'approval-authority-baseline.json'))),
+  );
+  const approvalCountsByKind = {};
+  const approvalCountsByFile = {};
+  for (const finding of approvalComparison.findings) {
+    approvalCountsByKind[finding.kind] = (approvalCountsByKind[finding.kind] ?? 0) + 1;
+    approvalCountsByFile[finding.file] = (approvalCountsByFile[finding.file] ?? 0) + 1;
+  }
+  const approvalAuthority = {
+    status: approvalComparison.status,
+    closureStatus: approvalComparison.closureStatus,
+    occurrences: approvalComparison.findings.length,
+    remainingRuntimeDebt: approvalComparison.remainingRuntimeDebt,
+    unexpected: approvalComparison.unexpected.length,
+    stale: approvalComparison.stale.length,
+    baselineErrors: approvalComparison.baselineErrors.length,
+    countsByKind: approvalCountsByKind,
+    countsByFile: approvalCountsByFile,
+    runtimeDebt: approvalComparison.findings
+      .filter((finding) => finding.disposition === 'runtime-debt')
+      .map(({ id, kind, file, function: functionName, line, symbol, value, reason }) => ({
+        id, kind, file, function: functionName, line, symbol, value, reason,
+      })),
+  };
+  const stateBaseline = JSON.parse(
+    readText(path.join(repoRoot, 'reports', 'state-durability-baseline.json')),
+  );
+  const stateComparison = compareStateDurabilityBaseline(
+    scanStateDurability(repoRoot),
+    stateBaseline,
+  );
+  const stateBaselineRuntimeDebt =
+    stateComparison.runtimeDebtCeiling ?? Number.POSITIVE_INFINITY;
+  const stateCountsByKind = {};
+  const stateCountsByFile = {};
+  for (const finding of stateComparison.findings) {
+    stateCountsByKind[finding.kind] = (stateCountsByKind[finding.kind] ?? 0) + 1;
+    stateCountsByFile[finding.file] = (stateCountsByFile[finding.file] ?? 0) + 1;
+  }
+  const stateDurability = {
+    status: stateComparison.status,
+    closureStatus: stateComparison.closureStatus,
+    findings: stateComparison.findings.length,
+    remainingRuntimeDebt: stateComparison.remainingRuntimeDebt,
+    baselineRuntimeDebt: stateBaselineRuntimeDebt,
+    ownedBoundaries: stateComparison.ownedBoundaries,
+    reviewedOptional: stateComparison.reviewedOptionalReads,
+    unexpected: stateComparison.unexpected.length,
+    stale: stateComparison.stale.length,
+    baselineErrors: stateComparison.baselineErrors.length,
+    countsByKind: stateCountsByKind,
+    countsByFile: stateCountsByFile,
+    runtimeDebt: stateComparison.findings
+      .filter((finding) => finding.disposition === 'runtime-debt')
+      .map(({ id, kind, file, function: functionName, line, operation, pathClass, reason }) => ({
+        id, kind, file, function: functionName, line, operation, pathClass, reason,
+      })),
+  };
   const report = {
     schema: 'mcpace.architectureDebtInventory.v1',
     generatedAt: new Date().toISOString(),
@@ -249,11 +372,24 @@ function run() {
       inlineTestModules: rust.inlineTestModules.length,
       publicModules: lib.publicModuleCount,
       legacyMarkerFiles: legacy.files.length,
+      outboundNetworkBoundaryOccurrences: networkBoundary.occurrences,
+      outboundNetworkRuntimeDebt: networkBoundary.remainingRuntimeDebt,
+      applicationCliBridges: applicationArchitecture.cliBridges,
+      applicationDependencyCycles: applicationArchitecture.dependencyCycles,
+      applicationArchitectureRuntimeDebt: applicationArchitecture.remainingRuntimeDebt,
+      approvalAuthorityOccurrences: approvalAuthority.occurrences,
+      approvalAuthorityRuntimeDebt: approvalAuthority.remainingRuntimeDebt,
+      stateDurabilityFindings: stateDurability.findings,
+      stateDurabilityRuntimeDebt: stateDurability.remainingRuntimeDebt,
     },
     rust,
     scripts,
     libSurface: lib,
     legacy,
+    networkBoundary,
+    applicationArchitecture,
+    approvalAuthority,
+    stateDurability,
     recommendedSplits: recommendedSplits(rust),
   };
   if (args.json) console.log(JSON.stringify(report, null, 2));

@@ -900,7 +900,7 @@ fn json_string_text(value: &JsonValue, path: &[&str]) -> Option<String> {
 
 fn json_number_text(value: &JsonValue, path: &[&str]) -> Option<String> {
     match json_value_at_path(value, path)? {
-        JsonValue::Number(value) => Some(value.clone()),
+        JsonValue::Number(value) => Some(value.to_string()),
         JsonValue::Null => None,
         _ => None,
     }

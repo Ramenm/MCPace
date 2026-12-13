@@ -146,7 +146,7 @@ pub fn request_id(message: &JsonValue) -> Option<JsonValue> {
 pub fn request_id_key(id: &JsonValue) -> Option<String> {
     match id {
         JsonValue::String(value) => Some(format!("s:{}", value)),
-        JsonValue::Number(value) if is_integer_number_text(value) => Some(format!("n:{}", value)),
+        JsonValue::Number(value) if is_integer_number(value) => Some(format!("n:{}", value)),
         _ => None,
     }
 }
@@ -154,7 +154,7 @@ pub fn request_id_key(id: &JsonValue) -> Option<String> {
 pub fn request_id_byte_len(id: &JsonValue) -> Option<usize> {
     match id {
         JsonValue::String(value) => Some(value.len()),
-        JsonValue::Number(value) if is_integer_number_text(value) => Some(value.len()),
+        JsonValue::Number(value) if is_integer_number(value) => Some(value.as_str().len()),
         _ => None,
     }
 }
@@ -166,9 +166,13 @@ pub fn request_id_is_within_limit(id: &JsonValue) -> bool {
 pub fn is_request_id_value(id: &JsonValue) -> bool {
     match id {
         JsonValue::String(_) => true,
-        JsonValue::Number(value) => is_integer_number_text(value),
+        JsonValue::Number(value) => is_integer_number(value),
         _ => false,
     }
+}
+
+fn is_integer_number(value: &serde_json::Number) -> bool {
+    is_integer_number_text(value.as_str())
 }
 
 fn is_integer_number_text(value: &str) -> bool {
@@ -245,7 +249,7 @@ pub fn validate_request_envelope(message: &JsonValue) -> Result<(), McpProtocolE
     if let Some(id) = object.get("id") {
         match id {
             JsonValue::String(_) => {}
-            JsonValue::Number(value) if is_integer_number_text(value) => {}
+            JsonValue::Number(value) if is_integer_number(value) => {}
             JsonValue::Number(_) => return Err(McpProtocolError::IdMustBeIntegerNumber),
             JsonValue::Null => return Err(McpProtocolError::IdMustNotBeNull),
             _ => return Err(McpProtocolError::IdMustBeStringOrInteger),

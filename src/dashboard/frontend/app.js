@@ -147,7 +147,6 @@ const els = {
 	serverDiscoverQuery: $("server-discover-query"),
 	serverDiscoverMode: $("server-discover-mode"),
 	serverDiscoverRefresh: $("server-discover-refresh"),
-	serverDiscoverReview: $("server-discover-review"),
 	serverDiscoverButton: $("server-discover-button"),
 	serverDiscoverError: $("server-discover-error"),
 	serverDiscoveryResults: $("server-discovery-results"),

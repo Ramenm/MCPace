@@ -16,6 +16,49 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 #[test]
+fn https_post_and_delete_reject_private_and_metadata_targets_before_connection() {
+    let headers = BTreeMap::new();
+    for url in [
+        "https://169.254.169.254/mcp",
+        "https://10.0.0.1/mcp",
+        "https://[64:ff9b::a9fe:a9fe]/mcp",
+    ] {
+        let target = parse_http_url(url).expect("valid HTTPS URL syntax");
+        let agent = crate::http_client::bounded_agent(Duration::from_secs(1));
+        let result = super::post_json_https(
+            &target,
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+            super::HttpsPostOptions {
+                session_id: Some("test-session"),
+                protocol_version: mcp::CURRENT_PROTOCOL_VERSION,
+                expected_id: Some(1),
+                timeout: Duration::from_secs(1),
+                headers: &headers,
+            },
+            &agent,
+        );
+        match result {
+            Err(error) => assert!(
+                error.to_string().to_lowercase().contains("host not found"),
+                "HTTPS POST to {url} must fail at address policy, got: {error}"
+            ),
+            Ok(_) => panic!("HTTPS POST to forbidden target succeeded: {url}"),
+        }
+        let delete = super::send_https_session_delete(
+            &target,
+            "test-session",
+            mcp::CURRENT_PROTOCOL_VERSION,
+            Duration::from_secs(1),
+            &headers,
+        );
+        assert!(
+            matches!(delete, Err(ureq::Error::HostNotFound)),
+            "HTTPS DELETE to forbidden target must fail at resolver: {url}: {delete:?}"
+        );
+    }
+}
+
+#[test]
 fn parse_http_url_preserves_explicit_host_port_for_host_header() {
     let parsed = parse_http_url("http://127.0.0.1:39022/mcp").expect("parse localhost URL");
     assert_eq!(parsed.host, "127.0.0.1");

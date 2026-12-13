@@ -1,0 +1,8 @@
+{
+  "schema": "mcpace.releaseProfile.v1",
+  "name": "edge",
+  "description": "Optional reverse-proxy and remote edge deployment source",
+  "extends": ["core"],
+  "manifests": ["release-manifest.edge.json"],
+  "archiveLabel": "edge"
+}

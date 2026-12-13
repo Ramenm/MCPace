@@ -254,11 +254,34 @@ impl RepairReport {
 
 pub(super) struct RuntimeLockGuard {
     pub(super) path: PathBuf,
+    pub(super) owner_token: String,
 }
 
 impl Drop for RuntimeLockGuard {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        // Do not unlink a different guard's replacement lock. This only
+        // protects against an observed replacement; a full cross-process
+        // compare-and-unlink still requires a common OS coordination lock.
+        let still_owned = std::fs::read_to_string(&self.path)
+            .ok()
+            .and_then(|raw| crate::json::parse_str(&raw).ok())
+            .and_then(|json| {
+                crate::json_helpers::string_at_path(&json, &["ownerToken"]).map(str::to_string)
+            })
+            .is_some_and(|owner| owner == self.owner_token);
+        if still_owned {
+            if let Err(error) = std::fs::remove_file(&self.path) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    crate::diagnostics::stderr_line(
+                        &mut std::io::stderr(),
+                        format_args!(
+                            "MCPace: failed to remove owned hub lock {}: {error}",
+                            self.path.display()
+                        ),
+                    );
+                }
+            }
+        }
     }
 }
 

@@ -451,10 +451,21 @@ fn optional_http_string(args: &JsonValue, key: &str) -> Result<Option<String>, S
 }
 
 fn http_allow_arguments(args: &JsonValue) -> Result<BTreeSet<String>, String> {
-    upstream::collect_allow_arguments(args).map_err(|error| format!("{} when provided", error))
+    let supplied = upstream::collect_allow_arguments(args)
+        .map_err(|error| format!("{} when provided", error))?;
+    if !supplied.is_empty() {
+        return Err("HTTP caller-supplied allow* flags are not approval authority".to_string());
+    }
+    Ok(supplied)
 }
 
 fn http_allowed_tool_risk_classes(args: &JsonValue) -> Result<BTreeSet<String>, String> {
-    upstream::collect_allowed_tool_risk_classes(args)
-        .map_err(|error| format!("{} when provided", error))
+    let supplied = upstream::collect_allowed_tool_risk_classes(args)
+        .map_err(|error| format!("{} when provided", error))?;
+    if !supplied.is_empty() {
+        return Err(
+            "HTTP caller-supplied allowToolRiskClasses are not approval authority".to_string(),
+        );
+    }
+    Ok(supplied)
 }
