@@ -1,0 +1,446 @@
+{
+  "schema": "mcpace.stateDurabilityBaseline.v1",
+  "runtimeDebtCeiling": 0,
+  "entries": [
+    {
+      "id": "direct-state-write:src/bin/mcpace-agent-launcher.rs:create:7d8a2de8ff772d4b:0",
+      "kind": "direct-state-write",
+      "file": "src/bin/mcpace-agent-launcher.rs",
+      "function": "create",
+      "operation": "open-options-write",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Supervisor PID is written exclusively to a same-directory temporary file, synced, and published only by rename; write and sync errors propagate and the temporary file is cleaned up."
+    },
+    {
+      "id": "direct-state-write:src/bin/mcpace-agent-launcher.rs:create:b3660c554a47f663:0",
+      "kind": "direct-state-write",
+      "file": "src/bin/mcpace-agent-launcher.rs",
+      "function": "create",
+      "operation": "fs-rename",
+      "pathClass": "unclassified",
+      "disposition": "owned-boundary",
+      "reason": "Supervisor registration is published through a same-directory atomic rename after sync; rename errors are propagated and cleanup failures are reported."
+    },
+    {
+      "id": "direct-state-write:src/bin/mcpace-agent-launcher.rs:open_log_file:2387b5b51c323ddf:0",
+      "kind": "direct-state-write",
+      "file": "src/bin/mcpace-agent-launcher.rs",
+      "function": "open_log_file",
+      "operation": "open-options-write",
+      "pathClass": "unclassified",
+      "disposition": "owned-boundary",
+      "reason": "Launcher log append is an explicit telemetry boundary; open errors propagate and log bytes are not authoritative runtime state."
+    },
+    {
+      "id": "ignored-file-delete:src/bin/mcpace-agent-launcher.rs:rotate_log_if_needed:2c1a1cf8950812ff:0",
+      "kind": "ignored-file-delete",
+      "file": "src/bin/mcpace-agent-launcher.rs",
+      "function": "rotate_log_if_needed",
+      "operation": "remove-file",
+      "pathClass": "unclassified",
+      "disposition": "owned-boundary",
+      "reason": "Rotated-log removal is preparatory cleanup; the following rename reports any filesystem failure that prevents rotation."
+    },
+    {
+      "id": "direct-state-write:src/bin/mcpace-agent-launcher.rs:rotate_log_if_needed:ee2d5cc0b7db158d:0",
+      "kind": "direct-state-write",
+      "file": "src/bin/mcpace-agent-launcher.rs",
+      "function": "rotate_log_if_needed",
+      "operation": "fs-rename",
+      "pathClass": "unclassified",
+      "disposition": "owned-boundary",
+      "reason": "Launcher log rotation renames telemetry files through an explicit boundary and propagates rename failure."
+    },
+    {
+      "id": "direct-state-write:src/hub/leases.rs:acquire_lease_store_lock:d5f3efdcaac8bf9b:0",
+      "kind": "direct-state-write",
+      "file": "src/hub/leases.rs",
+      "function": "acquire_lease_store_lock",
+      "operation": "open-options-write",
+      "pathClass": "lock-like",
+      "disposition": "owned-boundary",
+      "reason": "Lease lock creation uses create_new, unique cryptographic owner token, fully checked write plus sync, and reports partial-file cleanup failure. The Drop guard refuses to remove a newer token owner."
+    },
+    {
+      "id": "direct-state-write:src/hub/runtime.rs:acquire_runtime_lock:836c575fcfab8b06:0",
+      "kind": "direct-state-write",
+      "file": "src/hub/runtime.rs",
+      "function": "acquire_runtime_lock",
+      "operation": "open-options-write",
+      "pathClass": "lock-like",
+      "disposition": "owned-boundary",
+      "reason": "Hub runtime lock creation uses create_new, unique cryptographic owner token, checked write and sync, and partial-file cleanup on publication failure. The Drop guard checks the owner token before removal."
+    },
+    {
+      "id": "direct-state-write:src/hub/runtime.rs:append_log:fe5635313502c8a7:0",
+      "kind": "direct-state-write",
+      "file": "src/hub/runtime.rs",
+      "function": "append_log",
+      "operation": "open-options-write",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Hub log append is an explicit telemetry sink; open and write errors are returned and the log is not authoritative state."
+    },
+    {
+      "id": "direct-state-write:src/hub/runtime.rs:archive_corrupted_file:2fd3cd38a07e7243:0",
+      "kind": "direct-state-write",
+      "file": "src/hub/runtime.rs",
+      "function": "archive_corrupted_file",
+      "operation": "fs-rename",
+      "pathClass": "state-like",
+      "disposition": "owned-boundary",
+      "reason": "Corrupt hub state is moved into an explicit quarantine archive and any rename failure is propagated to the repair caller."
+    },
+    {
+      "id": "direct-state-write:src/hub/runtime.rs:rotate_logs_if_needed_with_max:282fd8f67293f9e6:0",
+      "kind": "direct-state-write",
+      "file": "src/hub/runtime.rs",
+      "function": "rotate_logs_if_needed_with_max",
+      "operation": "fs-rename",
+      "pathClass": "unclassified",
+      "disposition": "owned-boundary",
+      "reason": "Hub log rotation is an explicit telemetry boundary and propagates failures instead of reporting a completed rotation."
+    },
+    {
+      "id": "suppressed-json-read:src/mcp_sources/paths.rs:collect_config_paths:9064ba45f56035af:0",
+      "kind": "suppressed-json-read",
+      "file": "src/mcp_sources/paths.rs",
+      "function": "collect_config_paths",
+      "operation": "json-read-let-ok",
+      "pathClass": "unclassified",
+      "disposition": "reviewed-optional",
+      "reason": "External MCP client configuration discovery records a warning on read failure and intentionally continues probing other sources."
+    },
+    {
+      "id": "parse-fallback:src/reporoot.rs:root_from_windows_autostart_plan:0eee2d84211ecdc8:0",
+      "kind": "parse-fallback",
+      "file": "src/reporoot.rs",
+      "function": "root_from_windows_autostart_plan",
+      "operation": "serde-json-from_slice-ok",
+      "pathClass": "optional-read",
+      "disposition": "reviewed-optional",
+      "reason": "Windows autostart-plan parsing is a final best-effort repository-root discovery source and safely falls back to no candidate."
+    },
+    {
+      "id": "ownerless-lock-drop:src/runtimepaths.rs:drop:69d89d285cbaca25:0",
+      "kind": "ownerless-lock-drop",
+      "file": "src/runtimepaths.rs",
+      "function": "drop",
+      "operation": "drop-remove-file",
+      "pathClass": "lock-like",
+      "disposition": "owned-boundary",
+      "reason": "Exclusive lock guards now write a cryptographically unique owner token, check it before deletion, and propagate lock publication failures including sync and cleanup. Replacement-owner negative test proves an old guard does not delete the new marker. This is not an atomic cross-process compare-and-unlink; a dedicated coordination lock is still recommended."
+    },
+    {
+      "id": "direct-state-write:src/runtimepaths.rs:replace_file_atomic:e3fa7dcd8723d0eb:0",
+      "kind": "direct-state-write",
+      "file": "src/runtimepaths.rs",
+      "function": "replace_file_atomic",
+      "operation": "fs-rename",
+      "pathClass": "unclassified",
+      "disposition": "owned-boundary",
+      "reason": "Unix atomic replacement is the shared persistence linearization boundary; the rename result is returned to the caller."
+    },
+    {
+      "id": "direct-state-write:src/runtimepaths.rs:replace_file_atomic_windows:ac898823ebf2ece3:0",
+      "kind": "direct-state-write",
+      "file": "src/runtimepaths.rs",
+      "function": "replace_file_atomic_windows",
+      "operation": "fs-rename",
+      "pathClass": "unclassified",
+      "disposition": "owned-boundary",
+      "reason": "Windows replacement is the shared persistence linearization boundary with bounded retry and final error propagation."
+    },
+    {
+      "id": "ignored-file-delete:src/runtimepaths.rs:write_text_atomic_with_mode:f8b2e9b65c5392bb:0",
+      "kind": "ignored-file-delete",
+      "file": "src/runtimepaths.rs",
+      "function": "write_text_atomic_with_mode",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Atomic-write temporary-file cleanup follows failed replacement; the target result and replacement error remain authoritative."
+    },
+    {
+      "id": "ignored-file-delete:src/runtimepaths.rs:write_text_atomic_with_mode:f8b2e9b65c5392bb:1",
+      "kind": "ignored-file-delete",
+      "file": "src/runtimepaths.rs",
+      "function": "write_text_atomic_with_mode",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Atomic-write temporary-file cleanup follows failed replacement; the target result and replacement error remain authoritative."
+    },
+    {
+      "id": "direct-state-write:src/serve.rs:acquire_lifecycle_coordination:225c0f57bb239096:0",
+      "kind": "direct-state-write",
+      "file": "src/serve.rs",
+      "function": "acquire_lifecycle_coordination",
+      "operation": "open-options-write",
+      "pathClass": "lock-like",
+      "disposition": "owned-boundary",
+      "reason": "Serve lifecycle coordination opens an OS-locked file through the owned synchronization boundary and propagates open and lock errors."
+    },
+    {
+      "id": "direct-state-write:src/serve.rs:acquire_serve_start_lock:8c16e00fbf810bb2:0",
+      "kind": "direct-state-write",
+      "file": "src/serve.rs",
+      "function": "acquire_serve_start_lock",
+      "operation": "open-options-write",
+      "pathClass": "lock-like",
+      "disposition": "owned-boundary",
+      "reason": "Serve start lock is published with exclusive creation and a checked write plus sync. On publication failure it tries to remove partial lock and reports cleanup failures; Drop checks owner identity and logs failure."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:cleanup_stale_serve_runner_copies:cb8f8c52161b46aa:0",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "cleanup_stale_serve_runner_copies",
+      "operation": "remove-file",
+      "pathClass": "unclassified",
+      "disposition": "owned-boundary",
+      "reason": "Managed runner copies are derived executable artifacts; pruning is bounded best-effort cleanup and not authoritative state."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:remove_managed_serve_runner_copy:038f6e8717675960:0",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "remove_managed_serve_runner_copy",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "The managed serve runner is a derived copy under the runtime bin directory; deletion is non-authoritative cleanup after path containment."
+    },
+    {
+      "id": "direct-state-write:src/serve.rs:request_agent_supervisor_stop:e3e2ef6d81fc2940:0",
+      "kind": "direct-state-write",
+      "file": "src/serve.rs",
+      "function": "request_agent_supervisor_stop",
+      "operation": "fs-write",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Supervisor stop requests are explicit transient signals; write failure is propagated and no durable success is reported."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:request_cooperative_serve_stop:790bd55b2e2317fb:0",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "request_cooperative_serve_stop",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Timed-out cooperative-stop marker cleanup is best effort; the operation still returns an explicit timeout failure."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:request_cooperative_serve_stop:790bd55b2e2317fb:1",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "request_cooperative_serve_stop",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Timed-out cooperative-stop marker cleanup is best effort; the operation still returns an explicit timeout failure."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:request_unverified_cooperative_stop:790bd55b2e2317fb:0",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "request_unverified_cooperative_stop",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Unverified stop-marker cleanup precedes a returned timeout; a stale token cannot authorize a future runtime."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:request_unverified_cooperative_stop:790bd55b2e2317fb:1",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "request_unverified_cooperative_stop",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Unverified stop-marker cleanup precedes a returned timeout; a stale token cannot authorize a future runtime."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:request_unverified_cooperative_stop:790bd55b2e2317fb:2",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "request_unverified_cooperative_stop",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Unverified stop-marker cleanup precedes a returned timeout; a stale token cannot authorize a future runtime."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:run_start_impl:b3faa1e243ff84e3:0",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "run_start_impl",
+      "operation": "remove-file",
+      "pathClass": "state-like",
+      "disposition": "owned-boundary",
+      "reason": "Background start clears a prior tokenized stop request; subsequent watcher authorization is bound to a fresh token."
+    },
+    {
+      "id": "direct-state-write:src/serve.rs:run_start_impl:20aa740f194db66d:0",
+      "kind": "direct-state-write",
+      "file": "src/serve.rs",
+      "function": "run_start_impl",
+      "operation": "fs-copy",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Serve runner copying creates a derived executable under the managed runtime directory and startup aborts on copy failure."
+    },
+    {
+      "id": "direct-state-write:src/serve.rs:run_start_impl:b55bc59cff4fd8b0:0",
+      "kind": "direct-state-write",
+      "file": "src/serve.rs",
+      "function": "run_start_impl",
+      "operation": "file-create",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Serve stdout log creation is an explicit telemetry boundary and creation failure aborts startup."
+    },
+    {
+      "id": "direct-state-write:src/serve.rs:run_start_impl:4bab432d9790af7b:0",
+      "kind": "direct-state-write",
+      "file": "src/serve.rs",
+      "function": "run_start_impl",
+      "operation": "file-create",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Serve stderr log creation is an explicit telemetry boundary and creation failure aborts startup."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:run_start_impl:3c1400ff222b5e90:0",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "run_start_impl",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Runner-copy deletion follows durable state-write failure and does not alter the reported startup failure."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:run_start_impl:3c1400ff222b5e90:1",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "run_start_impl",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Runner-copy deletion follows durable state-write failure and does not alter the reported startup failure."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:run_start_impl:3c1400ff222b5e90:2",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "run_start_impl",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Runner-copy deletion follows durable state-write failure and does not alter the reported startup failure."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:start_stop_watcher:790bd55b2e2317fb:0",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "start_stop_watcher",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "The stop watcher removes the exact tokenized marker it consumed before exiting; later runtimes use independent tokens."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:wait_for_agent_supervisor_stop:16da8dc7b8a64e3a:0",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "wait_for_agent_supervisor_stop",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "PID-file cleanup after confirmed launcher exit is transient and no active process authority is derived from it."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:wait_for_agent_supervisor_stop:16da8dc7b8a64e3a:1",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "wait_for_agent_supervisor_stop",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "PID-file cleanup after confirmed launcher exit is transient and no active process authority is derived from it."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:wait_for_agent_supervisor_stop:790bd55b2e2317fb:0",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "wait_for_agent_supervisor_stop",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "Stop-marker cleanup after confirmed launcher exit is transient and future requests use a newly written marker."
+    },
+    {
+      "id": "ignored-file-delete:src/serve.rs:wait_for_agent_supervisor_stop:16da8dc7b8a64e3a:2",
+      "kind": "ignored-file-delete",
+      "file": "src/serve.rs",
+      "function": "wait_for_agent_supervisor_stop",
+      "operation": "remove-file",
+      "pathClass": "transient-like",
+      "disposition": "owned-boundary",
+      "reason": "PID-file cleanup after confirmed launcher exit is transient and no active process authority is derived from it."
+    },
+    {
+      "id": "ignored-file-delete:src/server/discover.rs:prune_registry_query_caches:cb8f8c52161b46aa:0",
+      "kind": "ignored-file-delete",
+      "file": "src/server/discover.rs",
+      "function": "prune_registry_query_caches",
+      "operation": "remove-file",
+      "pathClass": "unclassified",
+      "disposition": "owned-boundary",
+      "reason": "Registry query cache pruning removes bounded, reproducible cache entries and does not mutate authoritative configuration."
+    },
+    {
+      "id": "suppressed-json-read:src/service/config.rs:supervisor_state_identity_matches:19557015656e5225:0",
+      "kind": "suppressed-json-read",
+      "file": "src/service/config.rs",
+      "function": "supervisor_state_identity_matches",
+      "operation": "json-read-let-ok",
+      "pathClass": "unclassified",
+      "disposition": "reviewed-optional",
+      "reason": "Supervisor identity validation treats unreadable state as a mismatch, which is a fail-closed decision that grants no authority."
+    },
+    {
+      "id": "ignored-file-delete:src/upstream/tool_cache.rs:prune_disk_tool_cache:cb8f8c52161b46aa:0",
+      "kind": "ignored-file-delete",
+      "file": "src/upstream/tool_cache.rs",
+      "function": "prune_disk_tool_cache",
+      "operation": "remove-file",
+      "pathClass": "unclassified",
+      "disposition": "owned-boundary",
+      "reason": "Tool-list cache pruning removes bounded, reproducible cache entries and does not affect source configuration."
+    },
+    {
+      "id": "suppressed-json-read:src/upstream/tool_cache.rs:read_disk_cached_tools:b6a3f762bd74b837:0",
+      "kind": "suppressed-json-read",
+      "file": "src/upstream/tool_cache.rs",
+      "function": "read_disk_cached_tools",
+      "operation": "json-read-ok",
+      "pathClass": "optional-read",
+      "disposition": "reviewed-optional",
+      "reason": "Disk tool-list cache read failure is intentionally a cache miss; authoritative tool discovery remains available."
+    },
+    {
+      "id": "ignored-file-delete:src/upstream/tool_cache.rs:read_disk_cached_tools:d2dc732250cb84c2:0",
+      "kind": "ignored-file-delete",
+      "file": "src/upstream/tool_cache.rs",
+      "function": "read_disk_cached_tools",
+      "operation": "remove-file",
+      "pathClass": "state-like",
+      "disposition": "owned-boundary",
+      "reason": "Expired tool-list cache deletion is best-effort cleanup after the entry is already rejected and never returned to callers."
+    }
+  ]
+}

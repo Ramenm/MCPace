@@ -1,0 +1,33 @@
+{
+  "schema": "mcpace.releaseSourceManifest.v3",
+  "selection": "manifest-paths",
+  "includePaths": [
+    "datasets/README.md",
+    "docs/lab-harness.md",
+    "docs/research",
+    "eval",
+    "tests/node/auto-classification-readiness.test.mjs",
+    "tests/node/evidence-test-helpers.mjs",
+    "tests/node/evidence-test-helpers.test.mjs",
+    "tests/node/indirect-evidence-model.test.mjs",
+    "tests/node/lab-harness.test.mjs",
+    "tests/node/lab-metadata-sweep.test.mjs",
+    "tests/node/random-100-npm-sweep.test.mjs",
+    "tests/node/random-500-npm-sweep.test.mjs",
+    "tests/node/random-500-reviewed-each-server.test.mjs",
+    "tests/node/random-live-mcp-sweep.test.mjs",
+    "tests/node/runtime-classification-guardrails.test.mjs",
+    "tests/node/runtime-state-classification.test.mjs"
+  ],
+  "optionalIncludePaths": [],
+  "requiredPaths": [
+    "docs/lab-harness.md",
+    "eval/runtime-capabilities.json"
+  ],
+  "runtimeDirectories": [],
+  "executablePaths": [],
+  "outputDirectories": [
+    ".artifacts",
+    "dist"
+  ]
+}

@@ -170,7 +170,7 @@ test("Windows supervisor acknowledges stop before serve restart can spawn", () =
 	assert.match(launcher, /struct SupervisorRegistration/);
 	assert.match(
 		launcher,
-		/let waited = loop[\s\S]*child\.try_wait\(\)[\s\S]*stop_requested\(stop_marker\)[\s\S]*child\.kill\(\)[\s\S]*child\.wait\(\)[\s\S]*acknowledge_stop_request\(stop_marker\)/,
+		/let waited = loop[\s\S]*child\.try_wait\(\)[\s\S]*stop_requested\(stop_marker\)[\s\S]*child\.kill\(\)[\s\S]*child\.wait\(\)[\s\S]*acknowledge_stop_request\(stop_marker, log_dir\)/,
 	);
 	assert.match(
 		serve,

@@ -1,14 +1,14 @@
 {
   "schema": "mcpace.projectAssurance.v1",
-  "generatedAt": "2026-07-18T10:00:28.596Z",
+  "generatedAt": "2026-10-15T20:11:28.109Z",
   "root": ".",
   "rootName": "mcpace",
-  "overall": "pass",
+  "overall": "needs-live-rust-proof",
   "summary": {
     "pass": 14,
-    "warn": 0,
+    "warn": 4,
     "fail": 0,
-    "worstStatus": "pass"
+    "worstStatus": "warn"
   },
   "reviewModel": [
     {
@@ -35,7 +35,10 @@
     "Rust host contract: npm run check:rust and cargo build --release on a machine with Rust 1.95.0.",
     "Live user contract: mcpace up, open dashboard, add one harmless server disabled, enable intentionally, run Test once.",
     "MCP client contract: point one client at /mcp, run tools/list, then one read-only upstream_call.",
-    "Security negative contract: bad Origin/Host/content headers/session/request-id tests must fail closed."
+    "Security negative contract: bad Origin/Host/content headers/session/request-id tests must fail closed.",
+    "Outbound network contract: the exact boundary audit must have no drift; production closure additionally requires native post-DNS ValidatedOutboundTarget tests.",
+    "Application architecture contract: exact CLI bridge and dependency-cycle inventories must not drift; closure requires typed application commands and an acyclic top-level graph.",
+    "Persistent state contract: exact suppression/write/delete/lock inventories must not drift; closure requires epoch-fenced durable repositories, explicit repair, and commit-ordered audit."
   ],
   "claims": [
     {
@@ -138,6 +141,64 @@
       "nextCheck": "Run negative HTTP tests for bad Origin, bad Host, missing Accept, missing Content-Type, reused request id, and stale session id."
     },
     {
+      "id": "outbound-network-boundary",
+      "title": "Outbound network policy has source and native runtime closure",
+      "status": "pass",
+      "why": "Hostname and URL syntax checks are not SSRF closure. Every concrete DNS answer must be classified after resolution, and connectors must consume only a validated target rather than re-resolving raw authority.",
+      "evidence": [
+        "reports/network-boundary-baseline.json",
+        "scripts/network-boundary-audit.mjs",
+        "scripts/lib/outbound-policy-model.mjs",
+        "tests/fixtures/outbound-policy-corpus.json"
+      ],
+      "failureMode": "Generic HTTP clients can still resolve or re-resolve a host after source-level syntax checks and reach denied address classes.",
+      "nextCheck": "Keep the exact boundary baseline empty of runtime-debt entries and rerun native negative tests after connector changes."
+    },
+    {
+      "id": "application-architecture-boundary",
+      "title": "Internal CLI bridges and dependency cycles are exactly ratcheted but still open",
+      "status": "warn",
+      "why": "CLI argv/stdout framing is an interface adapter, not an internal application API. Bidirectional module dependencies make state ownership, authority, and error semantics harder to preserve.",
+      "evidence": [
+        "reports/application-architecture-baseline.json",
+        "scripts/application-architecture-audit.mjs",
+        "scripts/lib/rust-application-architecture-scan.mjs",
+        "docs/superpowers/specs/2026-07-28-application-boundary-ratchet-design.md"
+      ],
+      "failureMode": "Interfaces continue to communicate through CLI serialization and feature modules remain mutually dependent, so typed errors and authority can be lost across internal boundaries.",
+      "nextCheck": "Replace dashboard and MCP CLI bridges with typed application queries/commands, then break each dependency cycle and delete the corresponding exact baseline entry."
+    },
+    {
+      "id": "approval-authority-boundary",
+      "title": "Caller-controlled approval authority is exactly ratcheted but still open",
+      "status": "warn",
+      "why": "Caller-supplied allow booleans, risk-class arrays, descriptions, and environment flags are data, not authority. Privileged dispatch requires a server-issued, principal-bound, action-bound, expiring, one-time receipt consumed before execution.",
+      "evidence": [
+        "reports/approval-authority-baseline.json",
+        "scripts/approval-authority-audit.mjs",
+        "scripts/lib/approval-receipt-model.mjs",
+        "tests/node/approval-receipt-model.test.mjs",
+        "docs/superpowers/handoffs/06-approval-receipts.md"
+      ],
+      "failureMode": "Caller-controlled allow fields and environment bypasses can still authorize behavior without an unforgeable, single-use server capability.",
+      "nextCheck": "Implement native ConsumedApprovalReceipt enforcement, remove caller allow grants from privileged decisions, and delete each exact runtime-debt baseline entry."
+    },
+    {
+      "id": "state-durability-boundary",
+      "title": "Persistent state transitions have epoch-fenced durable closure",
+      "status": "pass",
+      "why": "Missing state is not corrupted state. Durable transitions require versioned envelopes, epoch plus generation fencing, whole-envelope integrity, failure-atomic replace, explicit corruption quarantine, and success audit only after commit.",
+      "evidence": [
+        "reports/state-durability-baseline.json",
+        "scripts/state-durability-audit.mjs",
+        "scripts/lib/rust-state-durability-scan.mjs",
+        "scripts/lib/versioned-state-model.mjs",
+        "tests/node/versioned-state-model.test.mjs"
+      ],
+      "failureMode": "Production Rust paths can still suppress read/delete failures, write state outside an atomic boundary, or remove lock files without durable owner fencing.",
+      "nextCheck": "Keep the state durability baseline empty of runtime debt and prove every new persisted state transition under crash and repair tests."
+    },
+    {
       "id": "human-in-loop-tools",
       "title": "Tools are not treated as trusted until visible evidence and an explicit operator action exist",
       "status": "pass",
@@ -189,27 +250,29 @@
     },
     {
       "id": "rust-runtime-unverified-here",
-      "title": "Rust check/test/format/Clippy and release build are source-bound",
-      "status": "pass",
-      "why": "The tracked Rust live proof records a stable full build-input fingerprint and the SHA-256 of the release binary produced after all locked Cargo gates passed.",
+      "title": "Rust compile/clippy/test pass remains a required live gate",
+      "status": "warn",
+      "why": "Static assurance does not execute cargo itself; the release gate still requires rustfmt, clippy, tests, and a release build on a Rust 1.95.0 host.",
       "evidence": [
-        "reports/rust-live-proof.json",
-        "scripts/rust-live-proof.mjs"
+        "package.json:check:rust",
+        "scripts/cargo-task.mjs",
+        "rust-toolchain.toml"
       ],
       "failureMode": "Dashboard/static contracts are green but the shipped native binary fails to build or runtime paths fail under Cargo tests.",
-      "nextCheck": "Regenerate the proof after any Rust build-input or proof-generator change."
+      "nextCheck": "Run on a Rust host: rustup toolchain install 1.95.0 && npm run proof:rust-live:enforce -- --write."
     },
     {
       "id": "live-e2e-unverified-here",
-      "title": "Live add-enable-test-upstream-call path is proven on this source",
-      "status": "pass",
-      "why": "A source-bound proof used dashboard add/enable/Test, initialized a real /mcp client, listed adapter tools, executed one harmless read-only upstream_call, and observed its runtime resource row.",
+      "title": "Live add-enable-test-upstream-call path needs one real target-machine proof",
+      "status": "warn",
+      "why": "Static checks show wiring and contracts, but user confidence also needs one real server and one real client call through /mcp.",
       "evidence": [
-        "reports/live-mcp-e2e-proof.json",
-        "scripts/live-mcp-e2e-proof.mjs"
+        "scripts/live-mcp-e2e-proof.mjs",
+        "src/dashboard/overview.rs:flow",
+        "tests/node/dashboard-contract.test.mjs"
       ],
       "failureMode": "Everything is connected in source, but target OS process spawning, firewall, client config path, or upstream stdio runtime fails in practice.",
-      "nextCheck": "Repeat proof:live-mcp-e2e on each release target after building the final binary."
+      "nextCheck": "Run npm run proof:live-mcp-e2e:write with a current MCPace binary."
     }
   ]
 }

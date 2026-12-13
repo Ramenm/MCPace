@@ -51,6 +51,9 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
 
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version-file: .python-version
       - name: Validate immutable tag checkout
         if: startsWith(github.ref, 'refs/tags/')
         env:
@@ -157,6 +160,9 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
 
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version-file: .python-version
       - uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff
         with:
           components: rustfmt, clippy
@@ -325,6 +331,9 @@ jobs:
           # lower-privilege jobs.
           package-manager-cache: false
 
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version-file: .python-version
       - name: Install locked Node tooling
         run: npm ci --ignore-scripts --no-audit --no-fund --omit=optional
 

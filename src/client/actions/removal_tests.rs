@@ -1,5 +1,31 @@
 use super::*;
 
+#[test]
+fn destructive_client_removal_refuses_corrupt_primary_configuration() {
+    let root = temp_root();
+    assert_eq!(removal::removal_key_name(&root).unwrap(), "MCPace");
+    assert!(read_client_key_name(&root).unwrap().is_none());
+    let path = root.join("mcpace.config.json");
+    fs::write(&path, "{ bad json").unwrap();
+    let result = removal::removal_key_name(&root);
+    assert!(
+        read_client_key_name(&root).is_err(),
+        "install/export must fail closed"
+    );
+    assert!(
+        result.is_err(),
+        "malformed project config must block removal"
+    );
+    assert!(result
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("refusing client integration removal"));
+    fs::write(&path, r#"{"client":{"keyName":"OwnedAlias"}}"#).unwrap();
+    assert_eq!(removal::removal_key_name(&root).unwrap(), "OwnedAlias");
+    fs::remove_dir_all(root).unwrap();
+}
+
 fn temp_root() -> PathBuf {
     let root = std::env::temp_dir().join(format!(
         "mcpace-client-removal-{}-{}",

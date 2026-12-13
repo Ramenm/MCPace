@@ -1962,7 +1962,8 @@ fn token_count(value: &JsonValue, keys: &[&str]) -> Option<u128> {
 
 fn json_u128(value: &JsonValue) -> Option<u128> {
     match value {
-        JsonValue::Number(number) | JsonValue::String(number) => number.parse::<u128>().ok(),
+        JsonValue::Number(number) => number.as_u128(),
+        JsonValue::String(number) => number.parse::<u128>().ok(),
         _ => None,
     }
 }

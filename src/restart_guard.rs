@@ -104,8 +104,15 @@ pub fn check_and_record(path: &Path, label: &str) -> RestartGuardResult<()> {
     Ok(())
 }
 
-pub fn clear(path: &Path) {
-    let _ = fs::remove_file(path);
+pub fn clear(path: &Path) -> RestartGuardResult<()> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(RestartGuardError::write_failed(
+            path,
+            format!("failed to remove stale restart guard: {error}"),
+        )),
+    }
 }
 
 fn restart_window_ms() -> u64 {

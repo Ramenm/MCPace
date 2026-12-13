@@ -1,0 +1,36 @@
+{
+  "schema": "mcpace.releaseSourceManifest.v3",
+  "selection": "manifest-paths",
+  "includePaths": [
+    ".config",
+    ".github",
+    ".gitleaks.toml",
+    "aqua.yaml",
+    "cleanzip_fast.py",
+    "deny.toml",
+    "docs",
+    "fuzz",
+    "memory-bank",
+    "reports",
+    "scripts",
+    "tests",
+    "tools/README.md"
+  ],
+  "optionalIncludePaths": [],
+  "requiredPaths": [
+    ".github/workflows/ci.yml",
+    "deny.toml",
+    "scripts/check-ci.mjs",
+    "tests/node/docs-and-package.test.mjs"
+  ],
+  "runtimeDirectories": [],
+  "executablePaths": [
+    "scripts/check-nginx-proxy-contract.mjs",
+    "scripts/generate-reverse-proxy-config.mjs",
+    "scripts/nginx-reverse-proxy-proof.mjs"
+  ],
+  "outputDirectories": [
+    ".artifacts",
+    "dist"
+  ]
+}

@@ -16,6 +16,21 @@ fn temp_root() -> PathBuf {
     path
 }
 
+#[cfg(windows)]
+#[test]
+fn supervisor_stop_cleanup_fails_closed_on_unremovable_marker() {
+    let root = temp_root();
+    let marker = agent_supervisor_stop_request_path(&root);
+    fs::create_dir_all(marker.parent().unwrap()).unwrap();
+    assert!(clear_agent_supervisor_stop_request(&root).is_ok());
+    fs::create_dir(&marker).unwrap();
+    let err = clear_agent_supervisor_stop_request(&root)
+        .expect_err("a directory cannot be silently acknowledged as a removed marker");
+    assert!(err.contains("failed to clear MCPace Agent supervisor stop request"));
+    assert!(marker.is_dir());
+    fs::remove_dir_all(root).unwrap();
+}
+
 fn free_port() -> u16 {
     let listener = crate::bind_loopback_test_listener();
     let port = listener.local_addr().unwrap().port();

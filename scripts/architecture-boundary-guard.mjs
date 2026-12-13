@@ -9,8 +9,12 @@ const DEFAULT_BUDGETS = Object.freeze({
   inlineTestModules: 0,
   largeRustProductionFiles: 11,
   largeRustTestFiles: 2,
-  publicRootModules: 33,
+  publicRootModules: 0,
   serviceRsProductionLines: 1200,
+  outboundNetworkRuntimeDebt: 0,
+  applicationCliBridges: 2,
+  applicationDependencyCycles: 4,
+  approvalAuthorityRuntimeDebt: 72,
 });
 
 function parseArgs(argv) {
@@ -96,13 +100,29 @@ function run() {
   const inventory = runArchitectureInventory(repoRoot);
   const serviceSource = readText(path.join(repoRoot, 'src', 'service.rs'));
   const serviceLines = lineCount(serviceSource);
-  const budgets = DEFAULT_BUDGETS;
+  const budgets = Object.freeze({
+    ...DEFAULT_BUDGETS,
+    stateDurabilityRuntimeDebt:
+      inventory.stateDurability?.baselineRuntimeDebt ?? Number.POSITIVE_INFINITY,
+  });
+  const budgetSources = Object.freeze({
+    stateDurabilityRuntimeDebt: 'reports/state-durability-baseline.json',
+  });
   const checks = [
     budgetCheck('inline-test-modules', inventory.summary.inlineTestModules, budgets.inlineTestModules, 'runtime Rust modules should declare external #[cfg(test)] mod tests; files instead of inline test bodies'),
     budgetCheck('large-rust-production-files', inventory.summary.largeRustProductionFiles, budgets.largeRustProductionFiles, 'large production Rust file count should not regress while refactors are phased'),
     budgetCheck('large-rust-test-files', inventory.summary.largeRustTestFiles, budgets.largeRustTestFiles, 'large test file count should not grow while test suites are split'),
     budgetCheck('public-root-modules', inventory.libSurface.publicModuleCount, budgets.publicRootModules, 'src/lib.rs public module surface must not grow while internals are being narrowed'),
     budgetCheck('service-rs-production-lines', serviceLines, budgets.serviceRsProductionLines, 'src/service.rs must stay below the monolith threshold after CLI/config/legacy extraction'),
+    booleanCheck('network-boundary-no-regression', inventory.networkBoundary?.status === 'pass', 'exact outbound network boundary inventory must have no unexpected, stale, or malformed baseline entries'),
+    budgetCheck('outbound-network-runtime-debt', inventory.networkBoundary?.remainingRuntimeDebt ?? Number.POSITIVE_INFINITY, budgets.outboundNetworkRuntimeDebt, 'post-resolution connector debt may decrease but must not grow'),
+    booleanCheck('application-architecture-no-regression', inventory.applicationArchitecture?.status === 'pass', 'exact CLI bridge and dependency-cycle inventory must have no unexpected, stale, or malformed baseline entries'),
+    budgetCheck('application-cli-bridges', inventory.applicationArchitecture?.cliBridges ?? Number.POSITIVE_INFINITY, budgets.applicationCliBridges, 'internal CLI argv/stdout bridges may decrease but must not grow'),
+    budgetCheck('application-dependency-cycles', inventory.applicationArchitecture?.dependencyCycles ?? Number.POSITIVE_INFINITY, budgets.applicationDependencyCycles, 'top-level Rust dependency cycles may decrease but must not grow'),
+    booleanCheck('approval-authority-no-regression', inventory.approvalAuthority?.status === 'pass', 'exact caller-controlled authority inventory must have no unexpected, stale, or malformed baseline entries'),
+    budgetCheck('approval-authority-runtime-debt', inventory.approvalAuthority?.remainingRuntimeDebt ?? Number.POSITIVE_INFINITY, budgets.approvalAuthorityRuntimeDebt, 'caller-controlled authority paths may decrease but must not grow'),
+    booleanCheck('state-durability-no-regression', inventory.stateDurability?.status === 'pass', 'exact persistence suppression, write, delete, and lock inventory must have no unexpected, stale, or malformed baseline entries'),
+    budgetCheck('state-durability-runtime-debt', inventory.stateDurability?.remainingRuntimeDebt ?? Number.POSITIVE_INFINITY, budgets.stateDurabilityRuntimeDebt, 'silent or unfenced persistent state paths may decrease but must not grow'),
     serviceLegacyQuarantineCheck(repoRoot),
   ];
   const failures = checks.filter((check) => !check.ok);
@@ -113,6 +133,7 @@ function run() {
     status: failures.length === 0 ? 'pass' : 'fail',
     failures: failures.length,
     budgets,
+    budgetSources,
     checks,
   };
   if (args.json) console.log(JSON.stringify(report, null, 2));

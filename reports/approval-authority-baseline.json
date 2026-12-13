@@ -1,0 +1,765 @@
+{
+  "schema": "mcpace.approvalAuthorityBaseline.v1",
+  "entries": [
+    {
+      "id": "caller-grant-field:src/dashboard.rs:write_server_discover_action:375a7d4893608011:0",
+      "kind": "caller-grant-field",
+      "file": "src/dashboard.rs",
+      "function": "write_server_discover_action",
+      "symbol": "allow_review",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Review-install authority still flows as a caller-controlled boolean through dashboard, CLI, or discovery state; replace it with a trusted capability."
+    },
+    {
+      "id": "caller-grant-key:src/dashboard.rs:write_server_discover_action:375a7d4893608011:0",
+      "kind": "caller-grant-key",
+      "file": "src/dashboard.rs",
+      "function": "write_server_discover_action",
+      "symbol": null,
+      "value": "allowReview",
+      "disposition": "runtime-debt",
+      "reason": "Dashboard request data can still toggle review-install authority; replace this boolean grant with an authenticated mutation capability or one-time approval receipt."
+    },
+    {
+      "id": "caller-grant-field:src/dashboard.rs:write_server_discover_action:26b14fbc0863789a:0",
+      "kind": "caller-grant-field",
+      "file": "src/dashboard.rs",
+      "function": "write_server_discover_action",
+      "symbol": "allow_review_install",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Review-install authority still flows as a caller-controlled boolean through dashboard, CLI, or discovery state; replace it with a trusted capability."
+    },
+    {
+      "id": "caller-grant-key:src/dashboard.rs:write_server_discover_action:26b14fbc0863789a:0",
+      "kind": "caller-grant-key",
+      "file": "src/dashboard.rs",
+      "function": "write_server_discover_action",
+      "symbol": null,
+      "value": "allowReviewInstall",
+      "disposition": "runtime-debt",
+      "reason": "Dashboard request data can still toggle review-install authority; replace this boolean grant with an authenticated mutation capability or one-time approval receipt."
+    },
+    {
+      "id": "caller-grant-field:src/dashboard.rs:write_server_discover_action:97ad2ed5bdfe4ba9:0",
+      "kind": "caller-grant-field",
+      "file": "src/dashboard.rs",
+      "function": "write_server_discover_action",
+      "symbol": "allow_review",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Review-install authority still flows as a caller-controlled boolean through dashboard, CLI, or discovery state; replace it with a trusted capability."
+    },
+    {
+      "id": "caller-grant-field:src/dashboard.rs:write_server_discover_action:97ad2ed5bdfe4ba9:1",
+      "kind": "caller-grant-field",
+      "file": "src/dashboard.rs",
+      "function": "write_server_discover_action",
+      "symbol": "allow_review_install",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Review-install authority still flows as a caller-controlled boolean through dashboard, CLI, or discovery state; replace it with a trusted capability."
+    },
+    {
+      "id": "caller-grant-field:src/dashboard/tool_runtime.rs:http_upstream_lease_context:9d1d29eda70ce509:0",
+      "kind": "caller-grant-field",
+      "file": "src/dashboard/tool_runtime.rs",
+      "function": "http_upstream_lease_context",
+      "symbol": "allow_arguments",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-parser:src/dashboard/tool_runtime.rs:http_upstream_lease_context:9d1d29eda70ce509:0",
+      "kind": "caller-grant-parser",
+      "file": "src/dashboard/tool_runtime.rs",
+      "function": "http_upstream_lease_context",
+      "symbol": "http_allow_arguments",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Production code still parses, re-exports, or forwards caller-controlled grant input; remove this parser path after receipt migration."
+    },
+    {
+      "id": "caller-grant-field:src/dashboard/tool_runtime.rs:http_upstream_lease_context:e9b85df71b2010b0:0",
+      "kind": "caller-grant-field",
+      "file": "src/dashboard/tool_runtime.rs",
+      "function": "http_upstream_lease_context",
+      "symbol": "allowed_tool_risk_classes",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-parser:src/dashboard/tool_runtime.rs:http_upstream_lease_context:e9b85df71b2010b0:0",
+      "kind": "caller-grant-parser",
+      "file": "src/dashboard/tool_runtime.rs",
+      "function": "http_upstream_lease_context",
+      "symbol": "http_allowed_tool_risk_classes",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Production code still parses, re-exports, or forwards caller-controlled grant input; remove this parser path after receipt migration."
+    },
+    {
+      "id": "caller-grant-parser:src/dashboard/tool_runtime.rs:http_allow_arguments:92db0f7f716e8a9b:0",
+      "kind": "caller-grant-parser",
+      "file": "src/dashboard/tool_runtime.rs",
+      "function": "http_allow_arguments",
+      "symbol": "http_allow_arguments",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Production code still parses, re-exports, or forwards caller-controlled grant input; remove this parser path after receipt migration."
+    },
+    {
+      "id": "caller-grant-parser:src/dashboard/tool_runtime.rs:http_allowed_tool_risk_classes:ca74556671e042ef:0",
+      "kind": "caller-grant-parser",
+      "file": "src/dashboard/tool_runtime.rs",
+      "function": "http_allowed_tool_risk_classes",
+      "symbol": "http_allowed_tool_risk_classes",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Production code still parses, re-exports, or forwards caller-controlled grant input; remove this parser path after receipt migration."
+    },
+    {
+      "id": "caller-grant-field:src/mcp_server.rs:<module>:6f89b5d537ff1c67:0",
+      "kind": "caller-grant-field",
+      "file": "src/mcp_server.rs",
+      "function": "<module>",
+      "symbol": "allow_arguments",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-field:src/mcp_server.rs:<module>:a354028c7e16f57d:0",
+      "kind": "caller-grant-field",
+      "file": "src/mcp_server.rs",
+      "function": "<module>",
+      "symbol": "allowed_tool_risk_classes",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-field:src/mcp_server.rs:from_tool_arguments:730b2322d16d5041:0",
+      "kind": "caller-grant-field",
+      "file": "src/mcp_server.rs",
+      "function": "from_tool_arguments",
+      "symbol": "allow_arguments",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-parser:src/mcp_server.rs:from_tool_arguments:730b2322d16d5041:0",
+      "kind": "caller-grant-parser",
+      "file": "src/mcp_server.rs",
+      "function": "from_tool_arguments",
+      "symbol": "allow_arguments",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Production code still parses, re-exports, or forwards caller-controlled grant input; remove this parser path after receipt migration."
+    },
+    {
+      "id": "caller-grant-field:src/mcp_server.rs:from_tool_arguments:d6c21cdf7fd0bb48:0",
+      "kind": "caller-grant-field",
+      "file": "src/mcp_server.rs",
+      "function": "from_tool_arguments",
+      "symbol": "allowed_tool_risk_classes",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-parser:src/mcp_server.rs:from_tool_arguments:d6c21cdf7fd0bb48:0",
+      "kind": "caller-grant-parser",
+      "file": "src/mcp_server.rs",
+      "function": "from_tool_arguments",
+      "symbol": "allowed_tool_risk_classes_argument",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Production code still parses, re-exports, or forwards caller-controlled grant input; remove this parser path after receipt migration."
+    },
+    {
+      "id": "caller-grant-field:src/mcp_server.rs:upstream_lease_context:fb7b6570c3821a2a:0",
+      "kind": "caller-grant-field",
+      "file": "src/mcp_server.rs",
+      "function": "upstream_lease_context",
+      "symbol": "allow_arguments",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-field:src/mcp_server.rs:upstream_lease_context:fb7b6570c3821a2a:1",
+      "kind": "caller-grant-field",
+      "file": "src/mcp_server.rs",
+      "function": "upstream_lease_context",
+      "symbol": "allow_arguments",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-field:src/mcp_server.rs:upstream_lease_context:8cf3766879e30ff4:0",
+      "kind": "caller-grant-field",
+      "file": "src/mcp_server.rs",
+      "function": "upstream_lease_context",
+      "symbol": "allowed_tool_risk_classes",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-field:src/mcp_server.rs:upstream_lease_context:8cf3766879e30ff4:1",
+      "kind": "caller-grant-field",
+      "file": "src/mcp_server.rs",
+      "function": "upstream_lease_context",
+      "symbol": "allowed_tool_risk_classes",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-parser:src/mcp_server.rs:allow_arguments:4121cf62c60993f3:0",
+      "kind": "caller-grant-parser",
+      "file": "src/mcp_server.rs",
+      "function": "allow_arguments",
+      "symbol": "allow_arguments",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Production code still parses, re-exports, or forwards caller-controlled grant input; remove this parser path after receipt migration."
+    },
+    {
+      "id": "caller-grant-parser:src/mcp_server.rs:allowed_tool_risk_classes_argument:843f534b63d3709a:0",
+      "kind": "caller-grant-parser",
+      "file": "src/mcp_server.rs",
+      "function": "allowed_tool_risk_classes_argument",
+      "symbol": "allowed_tool_risk_classes_argument",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Production code still parses, re-exports, or forwards caller-controlled grant input; remove this parser path after receipt migration."
+    },
+    {
+      "id": "caller-grant-field:src/server/args.rs:<module>:0e36c5243701ceee:0",
+      "kind": "caller-grant-field",
+      "file": "src/server/args.rs",
+      "function": "<module>",
+      "symbol": "allow_review_install",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Review-install authority still flows as a caller-controlled boolean through dashboard, CLI, or discovery state; replace it with a trusted capability."
+    },
+    {
+      "id": "caller-grant-field:src/server/args.rs:<module>:f94222c7b89af63b:0",
+      "kind": "caller-grant-field",
+      "file": "src/server/args.rs",
+      "function": "<module>",
+      "symbol": "allow_review_install",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Review-install authority still flows as a caller-controlled boolean through dashboard, CLI, or discovery state; replace it with a trusted capability."
+    },
+    {
+      "id": "caller-grant-field:src/server/args.rs:parsed_from_cli:a768da10661bc9f0:0",
+      "kind": "caller-grant-field",
+      "file": "src/server/args.rs",
+      "function": "parsed_from_cli",
+      "symbol": "allow_review_install",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Review-install authority still flows as a caller-controlled boolean through dashboard, CLI, or discovery state; replace it with a trusted capability."
+    },
+    {
+      "id": "caller-grant-field:src/server/args.rs:parsed_from_cli:a768da10661bc9f0:1",
+      "kind": "caller-grant-field",
+      "file": "src/server/args.rs",
+      "function": "parsed_from_cli",
+      "symbol": "allow_review_install",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Review-install authority still flows as a caller-controlled boolean through dashboard, CLI, or discovery state; replace it with a trusted capability."
+    },
+    {
+      "id": "caller-grant-field:src/server/discover.rs:discover_servers:c8e23b71dea11d33:0",
+      "kind": "caller-grant-field",
+      "file": "src/server/discover.rs",
+      "function": "discover_servers",
+      "symbol": "allow_review_install",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Review-install authority still flows as a caller-controlled boolean through dashboard, CLI, or discovery state; replace it with a trusted capability."
+    },
+    {
+      "id": "caller-grant-field:src/server/discover.rs:discover_servers:5fbad530fa3b333e:0",
+      "kind": "caller-grant-field",
+      "file": "src/server/discover.rs",
+      "function": "discover_servers",
+      "symbol": "allow_review_install",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Review-install authority still flows as a caller-controlled boolean through dashboard, CLI, or discovery state; replace it with a trusted capability."
+    },
+    {
+      "id": "caller-grant-field:src/server/discover.rs:automatic_install_sweep:a5b631bcad2e57cb:0",
+      "kind": "caller-grant-field",
+      "file": "src/server/discover.rs",
+      "function": "automatic_install_sweep",
+      "symbol": "allow_review_install",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Review-install authority still flows as a caller-controlled boolean through dashboard, CLI, or discovery state; replace it with a trusted capability."
+    },
+    {
+      "id": "caller-grant-field:src/server/discover.rs:install_allowed:3e3dd8a969055692:0",
+      "kind": "caller-grant-field",
+      "file": "src/server/discover.rs",
+      "function": "install_allowed",
+      "symbol": "allow_review",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Review-install authority still flows as a caller-controlled boolean through dashboard, CLI, or discovery state; replace it with a trusted capability."
+    },
+    {
+      "id": "caller-grant-field:src/server/discover.rs:install_allowed:81421089a9da5466:0",
+      "kind": "caller-grant-field",
+      "file": "src/server/discover.rs",
+      "function": "install_allowed",
+      "symbol": "allow_review",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Review-install authority still flows as a caller-controlled boolean through dashboard, CLI, or discovery state; replace it with a trusted capability."
+    },
+    {
+      "id": "caller-grant-parser:src/upstream.rs:<module>:9ed60833354d63ab:0",
+      "kind": "caller-grant-parser",
+      "file": "src/upstream.rs",
+      "function": "<module>",
+      "symbol": "collect_allow_arguments",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Production code still parses, re-exports, or forwards caller-controlled grant input; remove this parser path after receipt migration."
+    },
+    {
+      "id": "caller-grant-parser:src/upstream.rs:<module>:9ed60833354d63ab:1",
+      "kind": "caller-grant-parser",
+      "file": "src/upstream.rs",
+      "function": "<module>",
+      "symbol": "collect_allowed_tool_risk_classes",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Production code still parses, re-exports, or forwards caller-controlled grant input; remove this parser path after receipt migration."
+    },
+    {
+      "id": "caller-grant-field:src/upstream.rs:<module>:69dd4b43f4009130:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream.rs",
+      "function": "<module>",
+      "symbol": "allow_argument",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Tool policy state still stores the name of a caller-controlled grant argument; replace this policy mechanism with explicit receipt requirements."
+    },
+    {
+      "id": "caller-grant-field:src/upstream.rs:<module>:0b4ad5b7dec07a01:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream.rs",
+      "function": "<module>",
+      "symbol": "allow_arguments",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-field:src/upstream.rs:<module>:1d27e41bffaf4194:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream.rs",
+      "function": "<module>",
+      "symbol": "allowed_tool_risk_classes",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-constant:src/upstream/lease_runtime.rs:<module>:1cfe4f0c3946e6bb:0",
+      "kind": "caller-grant-constant",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "<module>",
+      "symbol": "ALLOW_UNKNOWN_TOOL_ARGUMENT",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Legacy unknown-tool allow constant remains in the authorization or operator-hint flow; remove it with caller-grant compatibility."
+    },
+    {
+      "id": "caller-grant-key:src/upstream/lease_runtime.rs:<module>:1cfe4f0c3946e6bb:0",
+      "kind": "caller-grant-key",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "<module>",
+      "symbol": null,
+      "value": "allowUnknownTool",
+      "disposition": "runtime-debt",
+      "reason": "Production parsing or policy code still recognizes a legacy caller-controlled allow key; migrate this occurrence to receipt-backed authority."
+    },
+    {
+      "id": "caller-grant-constant:src/upstream/lease_runtime.rs:<module>:f73852877dc67d26:0",
+      "kind": "caller-grant-constant",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "<module>",
+      "symbol": "ALLOW_UNKNOWN_UPSTREAM_TOOL_ARGUMENT",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Legacy unknown-tool allow constant remains in the authorization or operator-hint flow; remove it with caller-grant compatibility."
+    },
+    {
+      "id": "caller-grant-key:src/upstream/lease_runtime.rs:<module>:f73852877dc67d26:0",
+      "kind": "caller-grant-key",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "<module>",
+      "symbol": null,
+      "value": "allowUnknownUpstreamTool",
+      "disposition": "runtime-debt",
+      "reason": "Production parsing or policy code still recognizes a legacy caller-controlled allow key; migrate this occurrence to receipt-backed authority."
+    },
+    {
+      "id": "caller-grant-key:src/upstream/lease_runtime.rs:tool_policy_info:7d9eb760a34a7152:0",
+      "kind": "caller-grant-key",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "tool_policy_info",
+      "symbol": null,
+      "value": "allowArgument",
+      "disposition": "runtime-debt",
+      "reason": "Tool policy configuration still names a caller-supplied allow flag as an authorization mechanism; migrate the policy to receipt-backed authority."
+    },
+    {
+      "id": "caller-grant-field:src/upstream/lease_runtime.rs:tool_policy_info:a9402a9d07f077ec:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "tool_policy_info",
+      "symbol": "allow_argument",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Tool policy state still stores the name of a caller-controlled grant argument; replace this policy mechanism with explicit receipt requirements."
+    },
+    {
+      "id": "caller-grant-constant:src/upstream/lease_runtime.rs:verified_tool_names_for_call:020e94ef462b0af7:0",
+      "kind": "caller-grant-constant",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "verified_tool_names_for_call",
+      "symbol": "ALLOW_UNKNOWN_TOOL_ARGUMENT",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Legacy unknown-tool allow constant remains in the authorization or operator-hint flow; remove it with caller-grant compatibility."
+    },
+    {
+      "id": "caller-grant-constant:src/upstream/lease_runtime.rs:tool_names_from_tools_list:85bea8ca996b6adf:0",
+      "kind": "caller-grant-constant",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "tool_names_from_tools_list",
+      "symbol": "ALLOW_UNKNOWN_TOOL_ARGUMENT",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Legacy unknown-tool allow constant remains in the authorization or operator-hint flow; remove it with caller-grant compatibility."
+    },
+    {
+      "id": "caller-grant-constant:src/upstream/lease_runtime.rs:ensure_tool_name_in_verified_set:388532785d39a012:0",
+      "kind": "caller-grant-constant",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "ensure_tool_name_in_verified_set",
+      "symbol": "ALLOW_UNKNOWN_TOOL_ARGUMENT",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Legacy unknown-tool allow constant remains in the authorization or operator-hint flow; remove it with caller-grant compatibility."
+    },
+    {
+      "id": "caller-grant-field:src/upstream/lease_runtime.rs:context_allows_unknown_tool:fe482ec50606607e:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "context_allows_unknown_tool",
+      "symbol": "allow_arguments",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-constant:src/upstream/lease_runtime.rs:context_allows_unknown_tool:06b73b9391fb85f2:0",
+      "kind": "caller-grant-constant",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "context_allows_unknown_tool",
+      "symbol": "ALLOW_UNKNOWN_TOOL_ARGUMENT",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Legacy unknown-tool allow constant remains in the authorization or operator-hint flow; remove it with caller-grant compatibility."
+    },
+    {
+      "id": "caller-grant-field:src/upstream/lease_runtime.rs:context_allows_unknown_tool:fe482ec50606607e:1",
+      "kind": "caller-grant-field",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "context_allows_unknown_tool",
+      "symbol": "allow_arguments",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-constant:src/upstream/lease_runtime.rs:context_allows_unknown_tool:8ba8b12f76d873ed:0",
+      "kind": "caller-grant-constant",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "context_allows_unknown_tool",
+      "symbol": "ALLOW_UNKNOWN_UPSTREAM_TOOL_ARGUMENT",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Legacy unknown-tool allow constant remains in the authorization or operator-hint flow; remove it with caller-grant compatibility."
+    },
+    {
+      "id": "environment-approval-bypass:src/upstream/lease_runtime.rs:known_tool_validation_enabled:2598327b7050ac0a:0",
+      "kind": "environment-approval-bypass",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "known_tool_validation_enabled",
+      "symbol": null,
+      "value": "MCPACE_ALLOW_UNKNOWN_UPSTREAM_TOOLS",
+      "disposition": "runtime-debt",
+      "reason": "Environment configuration can disable unknown-tool validation without a consumed receipt; replace it with explicit server policy that cannot mint caller authority."
+    },
+    {
+      "id": "caller-grant-parser:src/upstream/lease_runtime.rs:collect_allow_arguments:ecbabec6d47cdb97:0",
+      "kind": "caller-grant-parser",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "collect_allow_arguments",
+      "symbol": "collect_allow_arguments",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Production code still parses, re-exports, or forwards caller-controlled grant input; remove this parser path after receipt migration."
+    },
+    {
+      "id": "generic-allow-prefix:src/upstream/lease_runtime.rs:collect_allow_arguments:13073034f31aea66:0",
+      "kind": "generic-allow-prefix",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "collect_allow_arguments",
+      "symbol": null,
+      "value": "allow",
+      "disposition": "runtime-debt",
+      "reason": "Generic allow* collection can mint policy input from arbitrary caller booleans and must be removed in favor of exact receipt validation."
+    },
+    {
+      "id": "caller-grant-key:src/upstream/lease_runtime.rs:collect_allow_arguments:13073034f31aea66:0",
+      "kind": "caller-grant-key",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "collect_allow_arguments",
+      "symbol": null,
+      "value": "allowToolRiskClasses",
+      "disposition": "runtime-debt",
+      "reason": "Production parsing or policy code still recognizes a legacy caller-controlled allow key; migrate this occurrence to receipt-backed authority."
+    },
+    {
+      "id": "caller-grant-key:src/upstream/lease_runtime.rs:collect_allow_arguments:cda4cec2a271cdcd:0",
+      "kind": "caller-grant-key",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "collect_allow_arguments",
+      "symbol": null,
+      "value": "allowArguments",
+      "disposition": "runtime-debt",
+      "reason": "Production parsing or policy code still recognizes a legacy caller-controlled allow key; migrate this occurrence to receipt-backed authority."
+    },
+    {
+      "id": "caller-grant-parser:src/upstream/lease_runtime.rs:collect_allowed_tool_risk_classes:cb2dd797303b5c74:0",
+      "kind": "caller-grant-parser",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "collect_allowed_tool_risk_classes",
+      "symbol": "collect_allowed_tool_risk_classes",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Production code still parses, re-exports, or forwards caller-controlled grant input; remove this parser path after receipt migration."
+    },
+    {
+      "id": "caller-grant-key:src/upstream/lease_runtime.rs:collect_allowed_tool_risk_classes:586618745e113532:0",
+      "kind": "caller-grant-key",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "collect_allowed_tool_risk_classes",
+      "symbol": null,
+      "value": "allowToolRiskClasses",
+      "disposition": "runtime-debt",
+      "reason": "Production parsing or policy code still recognizes a legacy caller-controlled allow key; migrate this occurrence to receipt-backed authority."
+    },
+    {
+      "id": "caller-grant-field:src/upstream/lease_runtime.rs:is_allowed:782f51ad0d19e893:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "is_allowed",
+      "symbol": "allow_argument",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Tool policy state still stores the name of a caller-controlled grant argument; replace this policy mechanism with explicit receipt requirements."
+    },
+    {
+      "id": "caller-grant-field:src/upstream/lease_runtime.rs:is_allowed:99f9b182c00b6cff:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "is_allowed",
+      "symbol": "allow_arguments",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-field:src/upstream/lease_runtime.rs:is_allowed:67436635525fe310:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "is_allowed",
+      "symbol": "allowed_tool_risk_classes",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Runtime context still stores or forwards caller-controlled grant data; replace this field flow with a server-created consumed approval capability."
+    },
+    {
+      "id": "caller-grant-field:src/upstream/lease_runtime.rs:blocked_message:e9d94c1e2ee6a59e:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream/lease_runtime.rs",
+      "function": "blocked_message",
+      "symbol": "allow_argument",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Tool policy state still stores the name of a caller-controlled grant argument; replace this policy mechanism with explicit receipt requirements."
+    },
+    {
+      "id": "caller-grant-key:src/upstream/policy_audit.rs:tool_policy_summary:7d9eb760a34a7152:0",
+      "kind": "caller-grant-key",
+      "file": "src/upstream/policy_audit.rs",
+      "function": "tool_policy_summary",
+      "symbol": null,
+      "value": "allowArgument",
+      "disposition": "runtime-debt",
+      "reason": "Tool policy configuration still names a caller-supplied allow flag as an authorization mechanism; migrate the policy to receipt-backed authority."
+    },
+    {
+      "id": "caller-grant-field:src/upstream/policy_audit.rs:tool_policy_summary:a9402a9d07f077ec:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream/policy_audit.rs",
+      "function": "tool_policy_summary",
+      "symbol": "allow_argument",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Tool policy state still stores the name of a caller-controlled grant argument; replace this policy mechanism with explicit receipt requirements."
+    },
+    {
+      "id": "caller-grant-field:src/upstream/policy_suggestions.rs:<module>:7a147a7dee1e5e08:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream/policy_suggestions.rs",
+      "function": "<module>",
+      "symbol": "allow_argument",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Tool policy state still stores the name of a caller-controlled grant argument; replace this policy mechanism with explicit receipt requirements."
+    },
+    {
+      "id": "caller-grant-field:src/upstream/policy_suggestions.rs:report:bb58b2389e32fbd2:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream/policy_suggestions.rs",
+      "function": "report",
+      "symbol": "allow_argument",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Tool policy state still stores the name of a caller-controlled grant argument; replace this policy mechanism with explicit receipt requirements."
+    },
+    {
+      "id": "caller-grant-key:src/upstream/policy_suggestions.rs:policy_suggestion_to_json:338909aaca60df46:0",
+      "kind": "caller-grant-key",
+      "file": "src/upstream/policy_suggestions.rs",
+      "function": "policy_suggestion_to_json",
+      "symbol": null,
+      "value": "allowArgument",
+      "disposition": "runtime-debt",
+      "reason": "Tool policy configuration still names a caller-supplied allow flag as an authorization mechanism; migrate the policy to receipt-backed authority."
+    },
+    {
+      "id": "caller-grant-field:src/upstream/policy_suggestions.rs:policy_suggestion_to_json:338909aaca60df46:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream/policy_suggestions.rs",
+      "function": "policy_suggestion_to_json",
+      "symbol": "allow_argument",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Tool policy state still stores the name of a caller-controlled grant argument; replace this policy mechanism with explicit receipt requirements."
+    },
+    {
+      "id": "caller-grant-field:src/upstream/server_config.rs:parse_tool_policy:479c71264ece83c2:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream/server_config.rs",
+      "function": "parse_tool_policy",
+      "symbol": "allow_argument",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Tool policy state still stores the name of a caller-controlled grant argument; replace this policy mechanism with explicit receipt requirements."
+    },
+    {
+      "id": "caller-grant-key:src/upstream/server_config.rs:parse_tool_policy:479c71264ece83c2:0",
+      "kind": "caller-grant-key",
+      "file": "src/upstream/server_config.rs",
+      "function": "parse_tool_policy",
+      "symbol": null,
+      "value": "allowArgument",
+      "disposition": "runtime-debt",
+      "reason": "Tool policy configuration still names a caller-supplied allow flag as an authorization mechanism; migrate the policy to receipt-backed authority."
+    },
+    {
+      "id": "caller-grant-field:src/upstream/server_config.rs:parse_tool_policy:2aa55bcf04a28907:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream/server_config.rs",
+      "function": "parse_tool_policy",
+      "symbol": "allow_argument",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Tool policy state still stores the name of a caller-controlled grant argument; replace this policy mechanism with explicit receipt requirements."
+    },
+    {
+      "id": "caller-grant-field:src/upstream/server_config.rs:parse_tool_policy:fd6c6194c766ee33:0",
+      "kind": "caller-grant-field",
+      "file": "src/upstream/server_config.rs",
+      "function": "parse_tool_policy",
+      "symbol": "allow_argument",
+      "value": null,
+      "disposition": "runtime-debt",
+      "reason": "Tool policy state still stores the name of a caller-controlled grant argument; replace this policy mechanism with explicit receipt requirements."
+    },
+    {
+      "id": "caller-grant-parser:src/dashboard/tool_runtime.rs:http_allow_arguments:12fd43b9f60ea156:0",
+      "kind": "caller-grant-parser",
+      "file": "src/dashboard/tool_runtime.rs",
+      "function": "http_allow_arguments",
+      "symbol": "collect_allow_arguments",
+      "value": null,
+      "disposition": "owned-boundary",
+      "reason": "HTTP boundary parses allow* grants only to refuse caller-provided authorization; nonempty grant sets return an error before upstream dispatch. Native negative tests verify denial."
+    },
+    {
+      "id": "caller-grant-parser:src/dashboard/tool_runtime.rs:http_allowed_tool_risk_classes:b0e14df5fa1df7e2:0",
+      "kind": "caller-grant-parser",
+      "file": "src/dashboard/tool_runtime.rs",
+      "function": "http_allowed_tool_risk_classes",
+      "symbol": "collect_allowed_tool_risk_classes",
+      "value": null,
+      "disposition": "owned-boundary",
+      "reason": "HTTP boundary parses risk-class grants only to refuse caller-provided authorization; nonempty grant sets return an error before upstream dispatch. Native negative tests verify denial."
+    },
+    {
+      "id": "caller-grant-parser:src/mcp_server.rs:allow_arguments:aaafd0de614054de:0",
+      "kind": "caller-grant-parser",
+      "file": "src/mcp_server.rs",
+      "function": "allow_arguments",
+      "symbol": "collect_allow_arguments",
+      "value": null,
+      "disposition": "owned-boundary",
+      "reason": "MCP stdio boundary parses allow* grants only to refuse caller-provided authorization; nonempty grant sets return an error before upstream dispatch. Native negative tests verify denial."
+    },
+    {
+      "id": "caller-grant-parser:src/mcp_server.rs:allowed_tool_risk_classes_argument:f22800504f90c931:0",
+      "kind": "caller-grant-parser",
+      "file": "src/mcp_server.rs",
+      "function": "allowed_tool_risk_classes_argument",
+      "symbol": "collect_allowed_tool_risk_classes",
+      "value": null,
+      "disposition": "owned-boundary",
+      "reason": "MCP stdio boundary parses risk-class grants only to refuse caller-provided authorization; nonempty grant sets return an error before upstream dispatch. Native negative tests verify denial."
+    }
+  ]
+}

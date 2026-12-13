@@ -1,5 +1,19 @@
 use super::*;
 use std::io::{Read, Write};
+
+#[test]
+fn raw_http_probe_rejects_cloud_metadata_before_socket_connection() {
+    let error = raw_response(
+        "169.254.169.254",
+        80,
+        "GET /latest/meta-data/ HTTP/1.1\r\nHost: 169.254.169.254\r\n\r\n",
+        Duration::from_millis(750),
+        1024,
+    )
+    .expect_err("metadata IP must not be contacted");
+    assert!(error.to_string().contains("forbidden by policy"));
+}
+
 use std::thread;
 use std::time::{Duration, Instant};
 

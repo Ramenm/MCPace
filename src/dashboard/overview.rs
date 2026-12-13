@@ -16,6 +16,9 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 #[cfg(test)]
+mod tests;
+
+#[cfg(test)]
 static OVERVIEW_BUILD_INVOCATIONS: AtomicUsize = AtomicUsize::new(0);
 
 #[cfg(test)]
@@ -737,8 +740,8 @@ pub(super) fn build_overview_json(root_path: &Path) -> Result<JsonValue, String>
         &operator_plan,
         &cached_tool_evidence,
     );
-    let automation = build_dashboard_automation_json(root_path, &cached_tool_evidence);
-    let discovery_control = build_discovery_control_json(root_path);
+    let automation = build_dashboard_automation_json(root_path, &cached_tool_evidence)?;
+    let discovery_control = build_discovery_control_json(root_path)?;
 
     Ok(JsonValue::object([
         ("generatedAtMs", JsonValue::number(now_ms())),
@@ -1169,8 +1172,18 @@ fn foundation_actions_json(primary_action: JsonValue) -> JsonValue {
     JsonValue::array(actions)
 }
 
-fn dashboard_config_json(root_path: &Path) -> Option<JsonValue> {
-    json_helpers::read_json_file(&root_path.join("mcpace.config.json")).ok()
+fn dashboard_config_json(root_path: &Path) -> Result<Option<JsonValue>, String> {
+    let path = root_path.join("mcpace.config.json");
+    if !path.exists() {
+        return Ok(None);
+    }
+    let config = json_helpers::read_json_file(&path).map_err(|error| {
+        format!(
+            "cannot build dashboard from corrupt primary config {}: {error}",
+            path.display()
+        )
+    })?;
+    Ok(Some(config))
 }
 
 fn config_value<'a>(config: Option<&'a JsonValue>, path: &[&str]) -> Option<&'a JsonValue> {
@@ -1273,8 +1286,8 @@ fn registry_cache_json(root_path: &Path, config: Option<&JsonValue>) -> JsonValu
 fn build_dashboard_automation_json(
     root_path: &Path,
     cached_tool_evidence: &JsonValue,
-) -> JsonValue {
-    let config_value = dashboard_config_json(root_path);
+) -> Result<JsonValue, String> {
+    let config_value = dashboard_config_json(root_path)?;
     let config = config_value.as_ref();
     let ui_refresh_ms = config_usize(config, &["uiSurface", "refreshIntervalMs"], 15_000);
     let dynamic_enabled = config_bool(config, &["dynamicDiscovery", "enabled"], false);
@@ -1288,7 +1301,7 @@ fn build_dashboard_automation_json(
     let cache_hit = json_bool(cached_tool_evidence, "cacheHit", false);
     let cache_mode = json_string(cached_tool_evidence, "mode", "raw-callable-tools-cache");
 
-    JsonValue::object([
+    Ok(JsonValue::object([
         ("schema", JsonValue::string("mcpace.dashboardAutomation.v1")),
         (
             "overviewRefresh",
@@ -1427,13 +1440,13 @@ fn build_dashboard_automation_json(
             "setupFlow",
             string_array(&["Import", "Discover", "Test", "Enable", "Use"]),
         ),
-    ])
+    ]))
 }
 
-fn build_discovery_control_json(root_path: &Path) -> JsonValue {
-    let config_value = dashboard_config_json(root_path);
+fn build_discovery_control_json(root_path: &Path) -> Result<JsonValue, String> {
+    let config_value = dashboard_config_json(root_path)?;
     let config = config_value.as_ref();
-    JsonValue::object([
+    Ok(JsonValue::object([
         ("schema", JsonValue::string("mcpace.discoveryControl.v1")),
         (
             "enabled",
@@ -1528,7 +1541,7 @@ fn build_discovery_control_json(root_path: &Path) -> JsonValue {
                 "Dashboard discovery never enables a new server without an explicit user action.",
             ),
         ),
-    ])
+    ]))
 }
 
 fn cached_tool_evidence_error_json(error: String) -> JsonValue {

@@ -370,6 +370,7 @@ dependencies = [
  "getrandom 0.3.4",
  "serde",
  "serde_json",
+ "thiserror 2.0.18",
  "ureq",
  "which",
 ]

@@ -1,0 +1,82 @@
+{
+  "schema": "mcpace.networkBoundaryBaseline.v1",
+  "entries": [
+    {
+      "id": "ureq-agent-construction:src/http_client.rs:bounded_agent:306cd3a3e026e036:1",
+      "kind": "ureq-agent-construction",
+      "file": "src/http_client.rs",
+      "disposition": "owned-boundary",
+      "reason": "The HTTPS client now uses ureq Agent::with_parts with a validating Resolver; redirects and implicit proxies are disabled, platform TLS verification and body limits remain. The resolver validates every returned SocketAddr before the connector sees them. Native tests cover mixed DNS answers, IP corpus and actual HTTPS metadata denial."
+    },
+    {
+      "id": "ureq-request-dispatch:src/http_client.rs:bounded_get_text:d3cb62341175c717:1",
+      "kind": "ureq-request-dispatch",
+      "file": "src/http_client.rs",
+      "disposition": "owned-boundary",
+      "reason": "The HTTPS client now uses ureq Agent::with_parts with a validating Resolver; redirects and implicit proxies are disabled, platform TLS verification and body limits remain. The resolver validates every returned SocketAddr before the connector sees them. Native tests cover mixed DNS answers, IP corpus and actual HTTPS metadata denial."
+    },
+    {
+      "id": "raw-authority-dispatch:src/http_client.rs:bounded_get_text:d3cb62341175c717:1",
+      "kind": "raw-authority-dispatch",
+      "file": "src/http_client.rs",
+      "disposition": "owned-boundary",
+      "reason": "The HTTPS client now uses ureq Agent::with_parts with a validating Resolver; redirects and implicit proxies are disabled, platform TLS verification and body limits remain. The resolver validates every returned SocketAddr before the connector sees them. Native tests cover mixed DNS answers, IP corpus and actual HTTPS metadata denial."
+    },
+    {
+      "id": "tcp-connect:src/http_probe.rs:connect_probe_addr:48a5eb3296ebcfa3:1",
+      "kind": "tcp-connect",
+      "file": "src/http_probe.rs",
+      "disposition": "owned-boundary",
+      "reason": "Shared HTTP probe owns bounded concrete-SocketAddr connection on non-Windows platforms; keep raw connect centralized here or in the future outbound connector."
+    },
+    {
+      "id": "tcp-connect:src/http_probe.rs:connect_probe_addr:48a5eb3296ebcfa3:2",
+      "kind": "tcp-connect",
+      "file": "src/http_probe.rs",
+      "disposition": "owned-boundary",
+      "reason": "Windows non-loopback probe branch connects to an already materialized SocketAddr under one absolute deadline."
+    },
+    {
+      "id": "tcp-connect:src/http_probe.rs:connect_probe_addr:4da842049959fae3:1",
+      "kind": "tcp-connect",
+      "file": "src/http_probe.rs",
+      "disposition": "owned-boundary",
+      "reason": "Windows loopback retry connects only concrete SocketAddr values in bounded slices under one total deadline."
+    },
+    {
+      "id": "dns-resolution:src/http_probe.rs:raw_response_until:2f3bb54a9cda9e20:1",
+      "kind": "dns-resolution",
+      "file": "src/http_probe.rs",
+      "disposition": "owned-boundary",
+      "reason": "The raw HTTP probe resolves addresses once, rejects the entire answer set if it contains a forbidden/private target, then connects only to the concrete checked SocketAddr values. Negative native test denies the cloud metadata IP before any dial."
+    },
+    {
+      "id": "ureq-request-dispatch:src/upstream/http_runtime.rs:send_https_session_delete:91668d084020f2e8:1",
+      "kind": "ureq-request-dispatch",
+      "file": "src/upstream/http_runtime.rs",
+      "disposition": "owned-boundary",
+      "reason": "HTTPS session DELETE uses the same bounded ureq agent with the validated DNS resolver, zero redirects, and no implicit proxy; native tests exercise the actual DELETE call for private and cloud-metadata IPv4/NAT64 targets and assert HostNotFound before any connection."
+    },
+    {
+      "id": "raw-authority-dispatch:src/upstream/http_runtime.rs:send_https_session_delete:91668d084020f2e8:1",
+      "kind": "raw-authority-dispatch",
+      "file": "src/upstream/http_runtime.rs",
+      "disposition": "owned-boundary",
+      "reason": "HTTPS session DELETE uses the same bounded ureq agent with the validated DNS resolver, zero redirects, and no implicit proxy; native tests exercise the actual DELETE call for private and cloud-metadata IPv4/NAT64 targets and assert HostNotFound before any connection."
+    },
+    {
+      "id": "ureq-request-dispatch:src/upstream/http_runtime.rs:post_json_https:36a7bc04ead3e68a:1",
+      "kind": "ureq-request-dispatch",
+      "file": "src/upstream/http_runtime.rs",
+      "disposition": "owned-boundary",
+      "reason": "HTTPS JSON-RPC POST receives the ureq agent created by initialize_http_session via bounded_agent, which resolves and validates all returned SocketAddr values before dial. Native test exercises post_json_https against forbidden private and metadata IPv4/NAT64 targets and verifies DNS policy denial."
+    },
+    {
+      "id": "raw-authority-dispatch:src/upstream/http_runtime.rs:post_json_https:36a7bc04ead3e68a:1",
+      "kind": "raw-authority-dispatch",
+      "file": "src/upstream/http_runtime.rs",
+      "disposition": "owned-boundary",
+      "reason": "HTTPS JSON-RPC POST receives the ureq agent created by initialize_http_session via bounded_agent, which resolves and validates all returned SocketAddr values before dial. Native test exercises post_json_https against forbidden private and metadata IPv4/NAT64 targets and verifies DNS policy denial."
+    }
+  ]
+}

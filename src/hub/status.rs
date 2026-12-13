@@ -307,7 +307,7 @@ fn first_u128(documents: &[Option<&JsonValue>], path: &[&str]) -> Option<u128> {
         if let Some(JsonValue::Number(number)) =
             document.and_then(|doc| json_helpers::value_at_path(doc, path))
         {
-            if let Ok(parsed) = number.parse::<u128>() {
+            if let Some(parsed) = number.as_u128() {
                 return Some(parsed);
             }
         }

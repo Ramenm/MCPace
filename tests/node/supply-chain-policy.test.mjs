@@ -39,7 +39,7 @@ test('package lock omits hoisted native optional packages from source installs',
   }
 });
 
-test('workflow policy passes without SHA enforcement and keeps tag-pinning as warnings', () => {
+test('workflow policy passes and retains MCPace-specific release checks', () => {
   const result = nodeScript('scripts/verify-workflow-policy.mjs', ['--json']);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   const report = JSON.parse(result.stdout);
@@ -48,22 +48,15 @@ test('workflow policy passes without SHA enforcement and keeps tag-pinning as wa
   assert.ok(report.findings.some((item) => item.id === 'release-attestation-step' && item.status === 'pass'));
 });
 
-test('workflow policy rejects direct untrusted expression interpolation in inline shell', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcpace-workflow-policy-'));
-  try {
-    const workflowDir = path.join(dir, '.github/workflows');
-    fs.mkdirSync(workflowDir, { recursive: true });
-    fs.writeFileSync(path.join(workflowDir, 'bad.yml'), `name: bad\non: workflow_dispatch\npermissions:\n  contents: read\njobs:\n  bad:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          echo "${'${{ inputs.name }}'}"\n`);
-    fs.writeFileSync(path.join(workflowDir, 'publish-npm.yml'), `name: publish-npm\non: workflow_dispatch\npermissions:\n  contents: read\n  id-token: write\njobs:\n  publish:\n    if: startsWith(github.ref, 'refs/tags/')\n    environment: npm-publish\n    runs-on: ubuntu-latest\n    steps:\n      - run: node scripts/verify-npm-publish-contract.mjs --enforce\n      - run: npm exec --yes --package=npm@11.13.0 -- npm publish\n`);
-    fs.writeFileSync(path.join(workflowDir, 'release.yml'), `name: release\non: workflow_dispatch\npermissions:\n  contents: read\n  id-token: write\n  attestations: write\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/attest@v4\n        with:\n          subject-path: dist/*\n`);
-    const result = nodeScript('scripts/verify-workflow-policy.mjs', ['--json', '--repo', dir]);
-    assert.notEqual(result.status, 0, result.stdout);
-    const report = JSON.parse(result.stdout);
-    assert.equal(report.status, 'fail');
-    assert.ok(report.findings.some((item) => item.id === 'workflow-inline-expression' && item.status === 'fail'));
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('workflow policy delegates generic workflow analysis to actionlint and zizmor', () => {
+  const result = nodeScript('scripts/verify-workflow-policy.mjs', ['--json']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const report = JSON.parse(result.stdout);
+  assert.ok(report.findings.some((item) => item.id === 'workflow-generic-analysis-delegated' && item.status === 'pass'));
+  assert.equal(report.findings.some((item) => item.id === 'workflow-inline-expression'), false);
+  assert.equal(report.findings.some((item) => item.id === 'action-pin'), false);
+  assert.ok(report.findings.some((item) => item.id === 'workflow-explicit-permissions'));
+  assert.ok(report.findings.some((item) => item.id === 'publish-native-contract-enforced'));
 });
 
 test('dependency policy rejects lockfiles without integrity on external packages', () => {

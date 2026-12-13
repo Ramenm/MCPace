@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { repoRoot } from '../../scripts/lib/project-metadata.mjs';
+import { assertCountMap, assertRecordCollection } from './evidence-test-helpers.mjs';
 
 const read = (...parts) => fs.readFileSync(path.join(repoRoot, ...parts), 'utf8');
 const readJson = (...parts) => JSON.parse(read(...parts));
@@ -10,16 +11,42 @@ const readJson = (...parts) => JSON.parse(read(...parts));
 test('metadata sweep records popular and random MCP packages without shipping downloads', () => {
   const sweep = readJson('eval', 'package-metadata-sweep.json');
   assert.equal(sweep.sandboxArtifactsExcluded, true);
-  assert.ok(sweep.npmRecordCount >= 37);
-  assert.ok(sweep.pypiRecordCount >= 4);
-  assert.ok(sweep.classifierBucketCounts['local-browser-session'] >= 4);
-  assert.ok(sweep.classifierBucketCounts['local-browser-readonly'] >= 1);
-  assert.ok(sweep.classifierBucketCounts['remote-browser-session'] >= 1);
-  assert.ok(sweep.classifierBucketCounts['credential-external-mutating'] >= 5);
-  assert.ok(sweep.classifierBucketCounts['stateless-external-read'] >= 4);
+  const npmRecords = assertRecordCollection(sweep, {
+    recordsKey: 'npm',
+    countKey: 'npmRecordCount',
+  });
+  const pypiRecords = assertRecordCollection(sweep, {
+    recordsKey: 'pypi',
+    countKey: 'pypiRecordCount',
+  });
+  const records = [...npmRecords, ...pypiRecords];
+  assertCountMap(
+    sweep.classifierBucketCounts,
+    records,
+    (record) => record.classifierBucket,
+    'classifier buckets',
+  );
+  for (const bucket of [
+    'local-browser-session',
+    'local-browser-readonly',
+    'remote-browser-session',
+    'credential-external-mutating',
+    'stateless-external-read',
+  ]) {
+    assert.ok(sweep.classifierBucketCounts[bucket] > 0, `missing classifier bucket ${bucket}`);
+  }
+  for (const record of records) {
+    assert.ok(Array.isArray(record.metadataUsed) && record.metadataUsed.length > 0);
+    assert.equal(typeof record.downloadedButNotExecuted, 'boolean');
+    if (record.downloadedButNotExecuted) {
+      assert.match(record.source, /pack|download/);
+    } else {
+      assert.equal(record.source, 'npm-view');
+    }
+  }
   assert.ok(sweep.evidenceLayerOrder.includes('safe initialize/tools-list probe for approved servers'));
 
-  const names = new Set(sweep.npm.map((record) => record.name));
+  const names = new Set(npmRecords.map((record) => record.name));
   for (const required of [
     '@playwright/mcp',
     'chrome-devtools-mcp',
