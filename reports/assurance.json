@@ -1,14 +1,14 @@
 {
   "schema": "mcpace.projectAssurance.v1",
-  "generatedAt": "2026-07-18T10:00:28.596Z",
+  "generatedAt": "2026-12-16T19:14:57.913Z",
   "root": ".",
   "rootName": "mcpace",
-  "overall": "pass",
+  "overall": "needs-live-rust-proof",
   "summary": {
-    "pass": 14,
-    "warn": 0,
+    "pass": 16,
+    "warn": 2,
     "fail": 0,
-    "worstStatus": "pass"
+    "worstStatus": "warn"
   },
   "reviewModel": [
     {
@@ -35,7 +35,10 @@
     "Rust host contract: npm run check:rust and cargo build --release on a machine with Rust 1.95.0.",
     "Live user contract: mcpace up, open dashboard, add one harmless server disabled, enable intentionally, run Test once.",
     "MCP client contract: point one client at /mcp, run tools/list, then one read-only upstream_call.",
-    "Security negative contract: bad Origin/Host/content headers/session/request-id tests must fail closed."
+    "Security negative contract: bad Origin/Host/content headers/session/request-id tests must fail closed.",
+    "Outbound network contract: the exact boundary audit must have no drift; production closure additionally requires native post-DNS ValidatedOutboundTarget tests.",
+    "Application architecture contract: exact CLI bridge and dependency-cycle inventories must not drift; closure requires typed application commands and an acyclic top-level graph.",
+    "Persistent state contract: exact suppression/write/delete/lock inventories must not drift; closure requires epoch-fenced durable repositories, explicit repair, and commit-ordered audit."
   ],
   "claims": [
     {
@@ -136,6 +139,64 @@
       ],
       "failureMode": "Browser-origin or DNS-rebinding style access can reach a local MCP endpoint without the user intending it.",
       "nextCheck": "Run negative HTTP tests for bad Origin, bad Host, missing Accept, missing Content-Type, reused request id, and stale session id."
+    },
+    {
+      "id": "outbound-network-boundary",
+      "title": "Outbound network policy has source and native runtime closure",
+      "status": "pass",
+      "why": "Hostname and URL syntax checks are not SSRF closure. Every concrete DNS answer must be classified after resolution, and connectors must consume only a validated target rather than re-resolving raw authority.",
+      "evidence": [
+        "reports/network-boundary-baseline.json",
+        "scripts/network-boundary-audit.mjs",
+        "scripts/lib/outbound-policy-model.mjs",
+        "tests/fixtures/outbound-policy-corpus.json"
+      ],
+      "failureMode": "Generic HTTP clients can still resolve or re-resolve a host after source-level syntax checks and reach denied address classes.",
+      "nextCheck": "Keep the exact boundary baseline empty of runtime-debt entries and rerun native negative tests after connector changes."
+    },
+    {
+      "id": "application-architecture-boundary",
+      "title": "Internal CLI bridges and dependency cycles are exactly ratcheted but still open",
+      "status": "warn",
+      "why": "CLI argv/stdout framing is an interface adapter, not an internal application API. Bidirectional module dependencies make state ownership, authority, and error semantics harder to preserve.",
+      "evidence": [
+        "reports/application-architecture-baseline.json",
+        "scripts/application-architecture-audit.mjs",
+        "scripts/lib/rust-application-architecture-scan.mjs",
+        "docs/superpowers/specs/2026-07-28-application-boundary-ratchet-design.md"
+      ],
+      "failureMode": "Interfaces continue to communicate through CLI serialization and feature modules remain mutually dependent, so typed errors and authority can be lost across internal boundaries.",
+      "nextCheck": "Replace dashboard and MCP CLI bridges with typed application queries/commands, then break each dependency cycle and delete the corresponding exact baseline entry."
+    },
+    {
+      "id": "approval-authority-boundary",
+      "title": "Caller-controlled approval authority is exactly ratcheted but still open",
+      "status": "warn",
+      "why": "Caller-supplied allow booleans, risk-class arrays, descriptions, and environment flags are data, not authority. Privileged dispatch requires a server-issued, principal-bound, action-bound, expiring, one-time receipt consumed before execution.",
+      "evidence": [
+        "reports/approval-authority-baseline.json",
+        "scripts/approval-authority-audit.mjs",
+        "scripts/lib/approval-receipt-model.mjs",
+        "tests/node/approval-receipt-model.test.mjs",
+        "docs/superpowers/handoffs/06-approval-receipts.md"
+      ],
+      "failureMode": "Caller-controlled allow fields and environment bypasses can still authorize behavior without an unforgeable, single-use server capability.",
+      "nextCheck": "Implement native ConsumedApprovalReceipt enforcement, remove caller allow grants from privileged decisions, and delete each exact runtime-debt baseline entry."
+    },
+    {
+      "id": "state-durability-boundary",
+      "title": "Persistent state transitions have epoch-fenced durable closure",
+      "status": "pass",
+      "why": "Missing state is not corrupted state. Durable transitions require versioned envelopes, epoch plus generation fencing, whole-envelope integrity, failure-atomic replace, explicit corruption quarantine, and success audit only after commit.",
+      "evidence": [
+        "reports/state-durability-baseline.json",
+        "scripts/state-durability-audit.mjs",
+        "scripts/lib/rust-state-durability-scan.mjs",
+        "scripts/lib/versioned-state-model.mjs",
+        "tests/node/versioned-state-model.test.mjs"
+      ],
+      "failureMode": "Production Rust paths can still suppress read/delete failures, write state outside an atomic boundary, or remove lock files without durable owner fencing.",
+      "nextCheck": "Keep the state durability baseline empty of runtime debt and prove every new persisted state transition under crash and repair tests."
     },
     {
       "id": "human-in-loop-tools",

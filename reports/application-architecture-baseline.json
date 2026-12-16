@@ -1,0 +1,73 @@
+{
+  "schema": "mcpace.applicationArchitectureBaseline.v1",
+  "entries": [
+    {
+      "id": "cli-bridge:src/dashboard.rs:run_json_command_vec:04d87dbce78c2e8b:0",
+      "kind": "cli-bridge",
+      "file": "src/dashboard.rs",
+      "function": "run_json_command_vec",
+      "disposition": "runtime-debt",
+      "reason": "Dashboard still invokes application behavior through CLI argv/stdout framing; replace with typed application queries and commands."
+    },
+    {
+      "id": "cli-bridge:src/mcp_server.rs:run_app_json_command:04d87dbce78c2e8b:0",
+      "kind": "cli-bridge",
+      "file": "src/mcp_server.rs",
+      "function": "run_app_json_command",
+      "disposition": "runtime-debt",
+      "reason": "MCP stdio still invokes application behavior through CLI argv/stdout framing; replace with typed application queries and commands."
+    },
+    {
+      "id": "dependency-cycle:59dc577de3c2c52e",
+      "kind": "dependency-cycle",
+      "members": [
+        "reporoot",
+        "service"
+      ],
+      "disposition": "runtime-debt",
+      "reason": "Repository-root discovery and service lifecycle still depend bidirectionally; inject resolved roots into service operations instead of reverse lookup."
+    },
+    {
+      "id": "dependency-cycle:65276adcebd8bffb",
+      "kind": "dependency-cycle",
+      "members": [
+        "client",
+        "hub",
+        "server",
+        "upstream",
+        "verify"
+      ],
+      "disposition": "runtime-debt",
+      "reason": "Client wiring, server inventory, hub state, upstream execution, and verification still share bidirectional feature dependencies; extract domain/application ports before splitting files."
+    },
+    {
+      "id": "dependency-cycle:7348e07bdb29b67a",
+      "kind": "dependency-cycle",
+      "members": [
+        "agent",
+        "app",
+        "cleanup",
+        "dashboard",
+        "init",
+        "mcp_server",
+        "serve",
+        "setup",
+        "status",
+        "stdio_shim",
+        "uninstall"
+      ],
+      "disposition": "runtime-debt",
+      "reason": "Lifecycle, CLI dispatch, dashboard, and MCP interfaces still depend on each other; migrate shared use cases behind typed application commands and a runtime supervisor."
+    },
+    {
+      "id": "dependency-cycle:ea7af25943785b01",
+      "kind": "dependency-cycle",
+      "members": [
+        "codex_config",
+        "config_edit"
+      ],
+      "disposition": "runtime-debt",
+      "reason": "Configuration parsing and mutation still call each other; move shared typed configuration operations behind one owner."
+    }
+  ]
+}

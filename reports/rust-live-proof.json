@@ -1,6 +1,6 @@
 {
   "schema": "mcpace.rustLiveProof.v1",
-  "generatedAt": "2026-07-18T09:56:58.581Z",
+  "generatedAt": "2026-12-16T19:14:40.472Z",
   "repoRoot": ".",
   "pinnedRust": "1.95.0",
   "status": "pass",
@@ -9,31 +9,31 @@
   "releaseBuildExecuted": true,
   "rustBuildInputs": {
     "algorithm": "sha256",
-    "fingerprint": "39d80796e570274bdc254f6264b8c68069f044a0c2c98e8122ff6b79b42fe741",
-    "fileCount": 211
+    "fingerprint": "f813312f75eb83d86cce19dee5a76c6667e6e502e3b75a8c8e0c95141822e6fc",
+    "fileCount": 216
   },
   "proofInputSnapshots": {
     "before": {
-      "sourceFingerprint": "39d80796e570274bdc254f6264b8c68069f044a0c2c98e8122ff6b79b42fe741",
-      "sourceFileCount": 211,
+      "sourceFingerprint": "f813312f75eb83d86cce19dee5a76c6667e6e502e3b75a8c8e0c95141822e6fc",
+      "sourceFileCount": 216,
       "proofGeneratorSha256": "d7818f047a4f0d92679ff5882e44773b49b44f593b8e978be3fc9945110f3e63",
       "provenanceGeneratorSha256": "054ee7c92ecec6d0c58d7d4dd72b5ff3c880bad52e844bb9cf6809b8b2f3ccf5"
     },
     "after": {
-      "sourceFingerprint": "39d80796e570274bdc254f6264b8c68069f044a0c2c98e8122ff6b79b42fe741",
-      "sourceFileCount": 211,
+      "sourceFingerprint": "f813312f75eb83d86cce19dee5a76c6667e6e502e3b75a8c8e0c95141822e6fc",
+      "sourceFileCount": 216,
       "proofGeneratorSha256": "d7818f047a4f0d92679ff5882e44773b49b44f593b8e978be3fc9945110f3e63",
       "provenanceGeneratorSha256": "054ee7c92ecec6d0c58d7d4dd72b5ff3c880bad52e844bb9cf6809b8b2f3ccf5"
     }
   },
   "releaseArtifact": {
     "path": "target/release/mcpace.exe",
-    "sha256": "345815843f2c7e55c11362460c95edfb0da9cb0e233446257892e17b3b55f45f",
-    "sourceFingerprint": "39d80796e570274bdc254f6264b8c68069f044a0c2c98e8122ff6b79b42fe741"
+    "sha256": "405d936bd40232648c256178214faa703235e9ae601a4c407d765ff5d5c29357",
+    "sourceFingerprint": "f813312f75eb83d86cce19dee5a76c6667e6e502e3b75a8c8e0c95141822e6fc"
   },
   "releaseArtifactStability": {
-    "beforeSha256": "345815843f2c7e55c11362460c95edfb0da9cb0e233446257892e17b3b55f45f",
-    "afterSha256": "345815843f2c7e55c11362460c95edfb0da9cb0e233446257892e17b3b55f45f",
+    "beforeSha256": "405d936bd40232648c256178214faa703235e9ae601a4c407d765ff5d5c29357",
+    "afterSha256": "405d936bd40232648c256178214faa703235e9ae601a4c407d765ff5d5c29357",
     "stable": true
   },
   "proofGeneratorSha256": "d7818f047a4f0d92679ff5882e44773b49b44f593b8e978be3fc9945110f3e63",
@@ -51,7 +51,7 @@
       "detail": "rustc is available",
       "command": "rustc --version",
       "output": "rustc 1.95.0 (59807616e 2026-04-14)",
-      "durationMs": 302
+      "durationMs": 100
     },
     {
       "id": "tool-cargo",
@@ -59,7 +59,7 @@
       "detail": "cargo is available",
       "command": "cargo --version",
       "output": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)",
-      "durationMs": 138
+      "durationMs": 84
     },
     {
       "id": "tool-rustfmt",
@@ -68,7 +68,7 @@
       "command": "rustfmt --version --verbose",
       "output": "rustfmt 1.9.0-stable (59807616e1 2026-04-14)",
       "rustcCommit": "59807616e1fa2540724bfbac14d7976d7e4a3860",
-      "durationMs": 122
+      "durationMs": 95
     },
     {
       "id": "tool-clippy",
@@ -76,7 +76,7 @@
       "detail": "cargo is available",
       "command": "cargo clippy --version",
       "output": "clippy 0.1.95 (59807616e1 2026-04-14)",
-      "durationMs": 156
+      "durationMs": 170
     },
     {
       "id": "cargo-lock-synchronized",
@@ -94,8 +94,8 @@
       "timedOut": false,
       "error": null,
       "stdoutTail": "",
-      "stderrTail": "Checking mcpace v0.8.2 (<repo>)\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.63s",
-      "durationMs": 2732
+      "stderrTail": "Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.26s",
+      "durationMs": 340
     },
     {
       "id": "cargo-test-locked",
@@ -106,9 +106,9 @@
       "signal": null,
       "timedOut": false,
       "error": null,
-      "stdoutTail": "test verify::args::tests::parses_verify_action_and_canonical_flags ... ok\ntest verify::args::tests::rejects_second_action ... ok\ntest windows_process::tests::kill_on_exit_job_can_be_enabled_idempotently ... ok\ntest windows_process::tests::process_image_check_rejects_stale_or_reused_pid_files ... ok\n\ntest result: ok. 306 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 83.23s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 4 tests\ntest tests::restart_backoff_is_bounded_and_monotonic ... ok\ntest tests::stop_request_interrupts_backoff_before_another_spawn ... ok\ntest tests::supervisor_mutex_allows_only_one_owner_per_root ... ok\ntest tests::supervisor_registration_removes_only_its_own_pid_file ... ok\n\ntest result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
-      "stderrTail": "Compiling mcpace v0.8.2 (<repo>)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.32s\n     Running unittests src\\lib.rs (target\\debug\\deps\\mcpace-724b1517db22f99f.exe)\nrecovered poisoned upstream lease queue lane state\n     Running unittests src\\main.rs (target\\debug\\deps\\mcpace-f0c3c1c86db37b1b.exe)\n     Running unittests src\\bin\\mcpace-agent-launcher.rs (target\\debug\\deps\\mcpace_agent_launcher-16888b50b1605c1e.exe)\n   Doc-tests mcpace",
-      "durationMs": 91067
+      "stdoutTail": "test verify::args::tests::rejects_second_action ... ok\ntest windows_process::tests::kill_on_exit_job_can_be_enabled_idempotently ... ok\ntest windows_process::tests::process_image_check_rejects_stale_or_reused_pid_files ... ok\n\ntest result: ok. 328 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 88.98s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n\n\nrunning 5 tests\ntest tests::restart_backoff_is_bounded_and_monotonic ... ok\ntest tests::stop_acknowledgement_is_idempotent_and_fails_closed_on_io_errors ... ok\ntest tests::stop_request_interrupts_backoff_before_another_spawn ... ok\ntest tests::supervisor_mutex_allows_only_one_owner_per_root ... ok\ntest tests::supervisor_registration_removes_only_its_own_pid_file ... ok\n\ntest result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s\n\n\nrunning 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "stderrTail": "Finished `test` profile [unoptimized + debuginfo] target(s) in 0.23s\n     Running unittests src\\lib.rs (target\\debug\\deps\\mcpace-97a3b33eaa7fd23a.exe)\nMCPace: failed to parse <localappdata>\\Temp\\agentdock-command-5127c909383c3da852a91fe1\\managed-v1\\data\\afc3a4e3ed585ca20787beacd93fd362\\mcpace-primary-config-preflight-25376-1797448406340414300\\mcpace.config.json while deriving informational endpoint; using defaults: failed to parse <localappdata>\\Temp\\agentdock-command-5127c909383c3da852a91fe1\\managed-v1\\data\\afc3a4e3ed585ca20787beacd93fd362\\mcpace-primary-config-preflight-25376-1797448406340414300\\mcpace.config.json: key must be a string at line 1 column 3\nrecovered poisoned upstream lease queue lane state\n     Running unittests src\\main.rs (target\\debug\\deps\\mcpace-07801989fada30b6.exe)\n     Running unittests src\\bin\\mcpace-agent-launcher.rs (target\\debug\\deps\\mcpace_agent_launcher-b4dae76b2ffefef1.exe)\n   Doc-tests mcpace",
+      "durationMs": 90407
     },
     {
       "id": "cargo-fmt-check",
@@ -121,7 +121,7 @@
       "error": null,
       "stdoutTail": "",
       "stderrTail": "",
-      "durationMs": 1085
+      "durationMs": 1162
     },
     {
       "id": "cargo-clippy-locked",
@@ -133,8 +133,8 @@
       "timedOut": false,
       "error": null,
       "stdoutTail": "",
-      "stderrTail": "Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.30s",
-      "durationMs": 502
+      "stderrTail": "Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.32s",
+      "durationMs": 543
     },
     {
       "id": "cargo-build-release-locked",
@@ -146,26 +146,26 @@
       "timedOut": false,
       "error": null,
       "stdoutTail": "",
-      "stderrTail": "Compiling mcpace v0.8.2 (<repo>)\n    Finished `release` profile [optimized] target(s) in 1m 09s",
-      "durationMs": 69983
+      "stderrTail": "Finished `release` profile [optimized] target(s) in 0.35s",
+      "durationMs": 443
     },
     {
       "id": "rust-build-inputs-stable",
       "status": "pass",
-      "detail": "Rust sources and proof generators stayed stable across the proof (211 files)",
+      "detail": "Rust sources and proof generators stayed stable across the proof (216 files)",
       "before": {
-        "sourceFingerprint": "39d80796e570274bdc254f6264b8c68069f044a0c2c98e8122ff6b79b42fe741",
-        "sourceFileCount": 211,
+        "sourceFingerprint": "f813312f75eb83d86cce19dee5a76c6667e6e502e3b75a8c8e0c95141822e6fc",
+        "sourceFileCount": 216,
         "proofGeneratorSha256": "d7818f047a4f0d92679ff5882e44773b49b44f593b8e978be3fc9945110f3e63",
         "provenanceGeneratorSha256": "054ee7c92ecec6d0c58d7d4dd72b5ff3c880bad52e844bb9cf6809b8b2f3ccf5"
       },
       "after": {
-        "sourceFingerprint": "39d80796e570274bdc254f6264b8c68069f044a0c2c98e8122ff6b79b42fe741",
-        "sourceFileCount": 211,
+        "sourceFingerprint": "f813312f75eb83d86cce19dee5a76c6667e6e502e3b75a8c8e0c95141822e6fc",
+        "sourceFileCount": 216,
         "proofGeneratorSha256": "d7818f047a4f0d92679ff5882e44773b49b44f593b8e978be3fc9945110f3e63",
         "provenanceGeneratorSha256": "054ee7c92ecec6d0c58d7d4dd72b5ff3c880bad52e844bb9cf6809b8b2f3ccf5"
       },
-      "fileCount": 211
+      "fileCount": 216
     },
     {
       "id": "release-binary-source-binding",
@@ -173,11 +173,11 @@
       "detail": "fresh release binary stayed stable while being SHA-256 bound to stable Rust sources and proof generators",
       "artifact": {
         "path": "target/release/mcpace.exe",
-        "sha256": "345815843f2c7e55c11362460c95edfb0da9cb0e233446257892e17b3b55f45f",
-        "sourceFingerprint": "39d80796e570274bdc254f6264b8c68069f044a0c2c98e8122ff6b79b42fe741"
+        "sha256": "405d936bd40232648c256178214faa703235e9ae601a4c407d765ff5d5c29357",
+        "sourceFingerprint": "f813312f75eb83d86cce19dee5a76c6667e6e502e3b75a8c8e0c95141822e6fc"
       },
-      "artifactBeforeSha256": "345815843f2c7e55c11362460c95edfb0da9cb0e233446257892e17b3b55f45f",
-      "artifactAfterSha256": "345815843f2c7e55c11362460c95edfb0da9cb0e233446257892e17b3b55f45f"
+      "artifactBeforeSha256": "405d936bd40232648c256178214faa703235e9ae601a4c407d765ff5d5c29357",
+      "artifactAfterSha256": "405d936bd40232648c256178214faa703235e9ae601a4c407d765ff5d5c29357"
     }
   ],
   "releaseHostCommandPlan": [

@@ -1,0 +1,72 @@
+{
+  "schema": "mcpace.testQualityBaseline.v1",
+  "metrics": {
+    "sourceTextAssertions": 1215,
+    "skippedOrTodo": 0,
+    "fixedSleeps": 0,
+    "emptyTestBodies": 0,
+    "directRunnerRanges": 0
+  },
+  "allowlist": [
+    {
+      "category": "skippedOrTodo",
+      "path": "packages/npm/cli/test/resolve-binary.test.mjs",
+      "maxCount": 4,
+      "reason": "Directory-link cases are capability-gated on hosts that cannot create symlinks or junctions."
+    },
+    {
+      "category": "skippedOrTodo",
+      "path": "tests/node/clean-archive-hygiene.test.mjs",
+      "maxCount": 8,
+      "reason": "Symlink, FIFO, Git, and Unix replacement-race cases are explicitly gated by host capabilities."
+    },
+    {
+      "category": "skippedOrTodo",
+      "path": "tests/node/final-hardening-regressions.test.mjs",
+      "maxCount": 1,
+      "reason": "One filesystem race regression is gated when the host cannot provide the required link primitive."
+    },
+    {
+      "category": "skippedOrTodo",
+      "path": "tests/node/race-hardening.test.mjs",
+      "maxCount": 1,
+      "reason": "One race test is gated by platform-specific filesystem semantics."
+    },
+    {
+      "category": "skippedOrTodo",
+      "path": "tests/node/release-artifact.test.mjs",
+      "maxCount": 2,
+      "reason": "Executable-mode and symlink cases are explicitly gated on hosts without POSIX mode or link support."
+    },
+    {
+      "category": "skippedOrTodo",
+      "path": "tests/node/release-source.test.mjs",
+      "maxCount": 1,
+      "reason": "The symlink rejection case is gated only when the host cannot create a test link."
+    },
+    {
+      "category": "skippedOrTodo",
+      "path": "tests/node/source-archive-hygiene.test.mjs",
+      "maxCount": 1,
+      "reason": "The legacy cleanzip compatibility test requires an available Python interpreter."
+    },
+    {
+      "category": "sourceTextAssertions",
+      "path": "tests/node/npm-publish-contract.test.mjs",
+      "maxCount": 36,
+      "reason": "This test statically verifies npm package and workflow publication contracts that are not runtime APIs."
+    },
+    {
+      "category": "sourceTextAssertions",
+      "path": "tests/node/project-hygiene.test.mjs",
+      "maxCount": 88,
+      "reason": "This test is the repository hygiene contract and intentionally inspects declared source and artifact boundaries."
+    },
+    {
+      "category": "sourceTextAssertions",
+      "path": "tests/node/rust-boundary-contract.test.mjs",
+      "maxCount": 1,
+      "reason": "This test intentionally enforces a Rust module boundary as a source-level architecture contract."
+    }
+  ]
+}

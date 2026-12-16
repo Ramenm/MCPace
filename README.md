@@ -47,6 +47,7 @@ Modes are `shared`, `serialized`, `session-isolated`, `project-isolated`, `pool`
 | --- | --- |
 | [`docs/README.md`](docs/README.md) | Runbook and documentation map. |
 | [`docs/architecture.md`](docs/architecture.md) | Scheduler model, planes, modes, and state classes. |
+| [`docs/architecture/product-boundaries.md`](docs/architecture/product-boundaries.md) | `core`, `developer`, `edge`, and `lab` release profile boundaries. |
 | [`docs/cli-migration.md`](docs/cli-migration.md) | Canonical replacements for removed commands and flags. |
 | [`docs/dashboard-base.md`](docs/dashboard-base.md) | Dashboard information architecture, display order, and action rules. |
 | [`docs/configuration.md`](docs/configuration.md) | Config files, install/import examples, dynamic discovery, and policy options. |
