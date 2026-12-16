@@ -666,23 +666,27 @@ test("optional external tooling preflight uses scanner-specific safe inputs", ()
 	assert.match(gitleaksConfig, /win32-\(\?:x64\|arm64\)-msvc/);
 	assert.match(gitleaksConfig, /generic-api-key/);
 
+	const standardTools = fs.readFileSync(
+		path.join(repoRoot, "scripts", "lib", "standard-tools.mjs"),
+		"utf8",
+	);
+	assert.match(standardTools, /zizmor\.yml/);
+	assert.match(standardTools, /--config/);
+	assert.match(standardTools, /--color/);
+	assert.match(standardTools, /workflowFiles\(root\)/);
+	assert.doesNotMatch(
+		standardTools,
+		/command:\s*["']actionlint["'][\s\S]*args:\s*Object\.freeze\(\[["']\.github\/workflows["']/,
+		"actionlint must receive workflow files, not a directory",
+	);
+	assert.match(standardTools, /\.gitleaks\.toml/);
+
 	const preflight = fs.readFileSync(
 		path.join(repoRoot, "scripts", "tooling-preflight.mjs"),
 		"utf8",
 	);
-	assert.match(preflight, /zizmor\.yml/);
-	assert.match(preflight, /--config/);
-	assert.match(preflight, /--color/);
-	assert.match(preflight, /workflowFileArgs\(\)/);
-	assert.doesNotMatch(
-		preflight,
-		/args:\s*\['\.github\/workflows'\]/,
-		"actionlint must receive workflow files, not a directory",
-	);
-	assert.match(preflight, /gitleaksArgs\(\)/);
 	assert.match(preflight, /prepareGitleaksScanSource/);
 	assert.doesNotMatch(preflight, /'--source', '\.'/);
-	assert.match(preflight, /\.gitleaks\.toml/);
 });
 
 test("source comments and manifests do not point at missing local Node scripts", () => {

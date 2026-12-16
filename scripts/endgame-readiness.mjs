@@ -86,6 +86,16 @@ function runJson(
 function statusFromReport(step) {
 	if (!step.ok) return "blocker";
 	const reportStatus = step.report?.status || "unknown";
+	if (
+		[
+			"network-boundary-audit",
+			"application-architecture-audit",
+			"approval-authority-audit",
+			"state-durability-audit",
+		].includes(step.label) &&
+		reportStatus === "pass" &&
+		step.report?.closureStatus !== "closed"
+	) return "warn";
 	if (reportStatus === "pass") return "pass";
 	if (reportStatus === "warn") return "warn";
 	if (
@@ -113,6 +123,13 @@ function detailFromReport(step) {
 		pieces.push(`failures=${report.failures}`);
 	if (Number.isFinite(report.warnings))
 		pieces.push(`warnings=${report.warnings}`);
+	if (typeof report.closureStatus === "string")
+		pieces.push(`closureStatus=${report.closureStatus}`);
+	const remainingRuntimeDebt = Number.isFinite(report.remainingRuntimeDebt)
+		? report.remainingRuntimeDebt
+		: report.summary?.remainingRuntimeDebt;
+	if (Number.isFinite(remainingRuntimeDebt))
+		pieces.push(`remainingRuntimeDebt=${remainingRuntimeDebt}`);
 	return pieces.join(", ");
 }
 
@@ -128,6 +145,30 @@ function run(args) {
 			repoRoot,
 			"rust-boundary-contract",
 			"scripts/rust-boundary-contract.mjs",
+		),
+		runJson(
+			repoRoot,
+			"network-boundary-audit",
+			"scripts/network-boundary-audit.mjs",
+			["--enforce"],
+		),
+		runJson(
+			repoRoot,
+			"application-architecture-audit",
+			"scripts/application-architecture-audit.mjs",
+			["--enforce"],
+		),
+		runJson(
+			repoRoot,
+			"approval-authority-audit",
+			"scripts/approval-authority-audit.mjs",
+			["--enforce"],
+		),
+		runJson(
+			repoRoot,
+			"state-durability-audit",
+			"scripts/state-durability-audit.mjs",
+			["--enforce"],
 		),
 		runJson(
 			repoRoot,
@@ -248,6 +289,10 @@ function run(args) {
 		endgameDefinition: [
 			"MCP stdio and Streamable HTTP source contracts pass",
 			"Rust typed-boundary and raw HTTP/TCP allowlist contracts pass",
+			"No new raw outbound connector exists and post-resolution outbound network policy runtime closure is explicit",
+			"No new internal CLI bridge exists and typed application boundary migration removes dependency cycles explicitly",
+			"No new caller-controlled allow authority exists and one-time approval receipts replace every caller-controlled grant path explicitly",
+			"No new persistent state durability bypass exists and epoch-fenced durable transitions replace every open runtime-debt path explicitly",
 			"Node/tooling/package/source archive gates pass from a clean tree",
 			"Supply-chain evidence has no blockers",
 			"Pinned Rust tools are available",

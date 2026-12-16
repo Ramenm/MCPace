@@ -5,6 +5,22 @@ import { fileURLToPath } from "node:url";
 import { writeFileAtomicSync } from "./lib/atomic-fs.mjs";
 import { sameStringRecord } from "./lib/proof-records.mjs";
 import { generatedReportFreshness } from "./lib/report-freshness.mjs";
+import {
+	compareApplicationArchitectureBaseline,
+	scanApplicationArchitecture,
+} from "./lib/rust-application-architecture-scan.mjs";
+import {
+	compareNetworkBoundaryBaseline,
+	scanRustNetworkBoundaries,
+} from "./lib/rust-network-scan.mjs";
+import {
+	compareApprovalAuthorityBaseline,
+	scanApprovalAuthority,
+} from "./lib/rust-authority-scan.mjs";
+import {
+	compareStateDurabilityBaseline,
+	scanStateDurability,
+} from "./lib/rust-state-durability-scan.mjs";
 import { deriveProjectName } from "./lib/project-metadata.mjs";
 import {
 	rustBuildProvenance,
@@ -204,6 +220,46 @@ function buildAssurance() {
 		? read(".github/workflows/platform-proof.yml")
 		: "";
 	const cargoToml = read("Cargo.toml");
+	const networkBoundary = compareNetworkBoundaryBaseline(
+		scanRustNetworkBoundaries(repoRoot),
+		readJson("reports/network-boundary-baseline.json"),
+	);
+	const networkBoundaryStatus =
+		networkBoundary.status !== "pass"
+			? "fail"
+			: networkBoundary.closureStatus === "closed"
+				? "pass"
+				: "warn";
+	const applicationArchitecture = compareApplicationArchitectureBaseline(
+		scanApplicationArchitecture(repoRoot),
+		readJson("reports/application-architecture-baseline.json"),
+	);
+	const applicationArchitectureStatus =
+		applicationArchitecture.status !== "pass"
+			? "fail"
+			: applicationArchitecture.closureStatus === "closed"
+				? "pass"
+				: "warn";
+	const approvalAuthority = compareApprovalAuthorityBaseline(
+		scanApprovalAuthority(repoRoot),
+		readJson("reports/approval-authority-baseline.json"),
+	);
+	const approvalAuthorityStatus =
+		approvalAuthority.status !== "pass"
+			? "fail"
+			: approvalAuthority.closureStatus === "closed"
+				? "pass"
+				: "warn";
+	const stateDurability = compareStateDurabilityBaseline(
+		scanStateDurability(repoRoot),
+		readJson("reports/state-durability-baseline.json"),
+	);
+	const stateDurabilityStatus =
+		stateDurability.status !== "pass"
+			? "fail"
+			: stateDurability.closureStatus === "closed"
+				? "pass"
+				: "warn";
 
 	const claims = [
 		claim({
@@ -390,6 +446,112 @@ function buildAssurance() {
 				"Run negative HTTP tests for bad Origin, bad Host, missing Accept, missing Content-Type, reused request id, and stale session id.",
 		}),
 		claim({
+			id: "outbound-network-boundary",
+			title:
+				networkBoundaryStatus === "pass"
+					? "Outbound network policy has source and native runtime closure"
+					: networkBoundaryStatus === "warn"
+						? "Outbound network boundary has no untracked drift but runtime closure is incomplete"
+						: "Outbound network boundary drift invalidates the security model",
+			status: networkBoundaryStatus,
+			why:
+				"Hostname and URL syntax checks are not SSRF closure. Every concrete DNS answer must be classified after resolution, and connectors must consume only a validated target rather than re-resolving raw authority.",
+			evidence: [
+				"reports/network-boundary-baseline.json",
+				"scripts/network-boundary-audit.mjs",
+				"scripts/lib/outbound-policy-model.mjs",
+				"tests/fixtures/outbound-policy-corpus.json",
+			],
+			failureMode:
+				networkBoundaryStatus === "fail"
+					? "A new or moved raw DNS/socket/HTTP boundary bypasses the exact reviewed inventory."
+					: "Generic HTTP clients can still resolve or re-resolve a host after source-level syntax checks and reach denied address classes.",
+			nextCheck:
+				networkBoundaryStatus === "pass"
+					? "Keep the exact boundary baseline empty of runtime-debt entries and rerun native negative tests after connector changes."
+					: "Implement a native ValidatedOutboundTarget resolver/connector, prove mixed-answer and rebinding denial in Rust tests, then remove every runtime-debt baseline entry.",
+		}),
+		claim({
+			id: "application-architecture-boundary",
+			title:
+				applicationArchitectureStatus === "pass"
+					? "Typed application boundaries have replaced CLI bridges and dependency cycles"
+					: applicationArchitectureStatus === "warn"
+						? "Internal CLI bridges and dependency cycles are exactly ratcheted but still open"
+						: "Application architecture drift invalidates the migration boundary",
+			status: applicationArchitectureStatus,
+			why:
+				"CLI argv/stdout framing is an interface adapter, not an internal application API. Bidirectional module dependencies make state ownership, authority, and error semantics harder to preserve.",
+			evidence: [
+				"reports/application-architecture-baseline.json",
+				"scripts/application-architecture-audit.mjs",
+				"scripts/lib/rust-application-architecture-scan.mjs",
+				"docs/superpowers/specs/2026-07-28-application-boundary-ratchet-design.md",
+			],
+			failureMode:
+				applicationArchitectureStatus === "fail"
+					? "A new or moved CLI bridge or dependency cycle bypasses the exact reviewed migration inventory."
+					: "Interfaces continue to communicate through CLI serialization and feature modules remain mutually dependent, so typed errors and authority can be lost across internal boundaries.",
+			nextCheck:
+				applicationArchitectureStatus === "pass"
+					? "Keep the application architecture baseline empty of runtime debt and reject new interface-to-interface dependencies."
+					: "Replace dashboard and MCP CLI bridges with typed application queries/commands, then break each dependency cycle and delete the corresponding exact baseline entry.",
+		}),
+		claim({
+			id: "approval-authority-boundary",
+			title:
+				approvalAuthorityStatus === "pass"
+					? "One-time approval receipts own every privileged grant path"
+					: approvalAuthorityStatus === "warn"
+						? "Caller-controlled approval authority is exactly ratcheted but still open"
+						: "Approval authority drift invalidates the trust boundary",
+			status: approvalAuthorityStatus,
+			why:
+				"Caller-supplied allow booleans, risk-class arrays, descriptions, and environment flags are data, not authority. Privileged dispatch requires a server-issued, principal-bound, action-bound, expiring, one-time receipt consumed before execution.",
+			evidence: [
+				"reports/approval-authority-baseline.json",
+				"scripts/approval-authority-audit.mjs",
+				"scripts/lib/approval-receipt-model.mjs",
+				"tests/node/approval-receipt-model.test.mjs",
+				"docs/superpowers/handoffs/06-approval-receipts.md",
+			],
+			failureMode:
+				approvalAuthorityStatus === "fail"
+					? "A new or moved caller-controlled grant path bypasses the exact reviewed inventory."
+					: "Caller-controlled allow fields and environment bypasses can still authorize behavior without an unforgeable, single-use server capability.",
+			nextCheck:
+				approvalAuthorityStatus === "pass"
+					? "Keep the authority baseline empty and require ConsumedApprovalReceipt at every privileged sink."
+					: "Implement native ConsumedApprovalReceipt enforcement, remove caller allow grants from privileged decisions, and delete each exact runtime-debt baseline entry.",
+		}),
+		claim({
+			id: "state-durability-boundary",
+			title:
+				stateDurabilityStatus === "pass"
+					? "Persistent state transitions have epoch-fenced durable closure"
+					: stateDurabilityStatus === "warn"
+						? "Persistent state durability is exactly ratcheted but native closure is incomplete"
+						: "Persistent state durability drift invalidates crash-consistency claims",
+			status: stateDurabilityStatus,
+			why:
+				"Missing state is not corrupted state. Durable transitions require versioned envelopes, epoch plus generation fencing, whole-envelope integrity, failure-atomic replace, explicit corruption quarantine, and success audit only after commit.",
+			evidence: [
+				"reports/state-durability-baseline.json",
+				"scripts/state-durability-audit.mjs",
+				"scripts/lib/rust-state-durability-scan.mjs",
+				"scripts/lib/versioned-state-model.mjs",
+				"tests/node/versioned-state-model.test.mjs",
+			],
+			failureMode:
+				stateDurabilityStatus === "fail"
+					? "A new, moved, or reclassified silent persistence boundary bypasses the exact reviewed inventory."
+					: "Production Rust paths can still suppress read/delete failures, write state outside an atomic boundary, or remove lock files without durable owner fencing.",
+			nextCheck:
+				stateDurabilityStatus === "pass"
+					? "Keep the state durability baseline empty of runtime debt and prove every new persisted state transition under crash and repair tests."
+					: "Migrate open Rust paths to epoch-fenced repositories with durable replace, owner-token cleanup, explicit corruption repair, and commit-ordered audit; then remove each exact runtime-debt baseline entry.",
+		}),
+		claim({
 			id: "human-in-loop-tools",
 			title:
 				"Tools are not treated as trusted until visible evidence and an explicit operator action exist",
@@ -574,6 +736,9 @@ function buildAssurance() {
 			"Live user contract: mcpace up, open dashboard, add one harmless server disabled, enable intentionally, run Test once.",
 			"MCP client contract: point one client at /mcp, run tools/list, then one read-only upstream_call.",
 			"Security negative contract: bad Origin/Host/content headers/session/request-id tests must fail closed.",
+			"Outbound network contract: the exact boundary audit must have no drift; production closure additionally requires native post-DNS ValidatedOutboundTarget tests.",
+			"Application architecture contract: exact CLI bridge and dependency-cycle inventories must not drift; closure requires typed application commands and an acyclic top-level graph.",
+			"Persistent state contract: exact suppression/write/delete/lock inventories must not drift; closure requires epoch-fenced durable repositories, explicit repair, and commit-ordered audit.",
 		],
 		claims,
 	};

@@ -4,7 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { repoRoot } from "../../scripts/lib/project-metadata.mjs";
-import { createZipFromDirectory } from "../../scripts/lib/zip-writer.mjs";
+import {
+	analyzePortableZipPaths,
+	createZipFromDirectory,
+} from "../../scripts/lib/zip-writer.mjs";
 import {
 	createExecutableFixture,
 	resolveBinary,
@@ -18,7 +21,7 @@ function read(relativePath) {
 	return fs.readFileSync(path.join(repoRoot, relativePath), "utf8");
 }
 
-test("ZIP writer rejects absolute root names and documents classic ZIP size limits", () => {
+test("ZIP backend rejects absolute root names and preserves classic ZIP safety limits", () => {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mcpace-zip-root-"));
 	try {
 		fs.writeFileSync(path.join(tmp, "file.txt"), "ok\n", "utf8");
@@ -29,28 +32,34 @@ test("ZIP writer rejects absolute root names and documents classic ZIP size limi
 				}),
 			/ZIP root name must be relative/,
 		);
-		assert.match(
-			read("scripts/lib/zip-writer.mjs"),
-			/ZIP64 is not implemented/,
-		);
-		assert.match(
-			read("scripts/lib/zip-writer.mjs"),
-			/duplicate ZIP entry path after normalization/,
-		);
+		const encoder = read("tools/release/deterministic_zip.py");
+		assert.equal(encoder.includes("allowZip64=False"), true);
+		assert.equal(encoder.includes("duplicate ZIP entry path"), true);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
 });
 
-test("release builder keeps portable archive path and copied-path accounting guards", () => {
-	const builder = read("scripts/build-release-artifacts.mjs");
-	assert.doesNotMatch(
-		builder,
-		/copied\.push\(\.\.\.result\.copied\);\s*copied\.push\(\.\.\.result\.copied\);/,
-	);
-	assert.match(builder, /WINDOWS_RESERVED_SEGMENT/);
-	assert.match(builder, /portablePathCollisions/);
-	assert.match(builder, /path segment has a trailing space or dot/);
+test("portable release path policy rejects device names, trailing characters, and collisions", () => {
+	const analysis = analyzePortableZipPaths([
+		"docs/CON.txt",
+		"docs/name.",
+		"src/App.js",
+		"src/app.js",
+	]);
+	assert.deepEqual(analysis.issues, [
+		{
+			path: "docs/CON.txt",
+			reason: "segment uses a Windows reserved device name: CON.txt",
+		},
+		{
+			path: "docs/name.",
+			reason: "segment has a trailing space or dot: name.",
+		},
+	]);
+	assert.deepEqual(analysis.collisions, [
+		{ key: "src/app.js", paths: ["src/App.js", "src/app.js"] },
+	]);
 });
 
 test("libc detection does not execute ldd through attacker-controlled PATH", () => {

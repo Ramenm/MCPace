@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
+import { platformSmokeCommands } from "../../scripts/lib/platform-smoke-commands.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..", "..");
 
@@ -46,9 +47,25 @@ test("platform proof covers Linux macOS and Windows with native smoke gates", ()
 	assert.match(report.scope, /does not claim.*executed/i);
 	assert.deepEqual(report.platforms.published, ["darwin", "linux", "win32"]);
 	assert.deepEqual(report.platforms.workflow, ["darwin", "linux", "win32"]);
-	assert.ok(report.summary.publishedTargetCount >= 6);
-	assert.equal(report.summary.publicCommandCount, 10);
-	assert.ok(report.summary.smokeCommandCount >= 15);
+	const releaseTargets = readJson("release-targets.json");
+	const enabledTargets = (releaseTargets.targets || []).filter(
+		(target) => target.publishEnabled !== false,
+	);
+	assert.equal(report.summary.publishedTargetCount, enabledTargets.length);
+	assert.equal(report.summary.publishedTargetCount, report.targets.published.length);
+	assert.equal(report.summary.publicCommandCount, report.commands.length);
+	assert.equal(
+		new Set(report.commands.map((command) => command.name)).size,
+		report.commands.length,
+	);
+	assert.ok(report.commands.every((command) => command.route));
+	assert.equal(report.summary.smokeCommandCount, report.smokeCommands.length);
+	assert.equal(report.summary.smokeCommandCount, platformSmokeCommands().length);
+	assert.equal(
+		new Set(report.smokeCommands.map((item) => item.command)).size,
+		report.smokeCommands.length,
+	);
+	assert.ok(report.smokeCommands.every((item) => item.coveredTopLevel));
 	assert.equal(
 		report.smokeCommands.find((item) => item.command === "status --json")
 			?.expects,

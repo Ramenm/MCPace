@@ -107,6 +107,9 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version-file: .python-version
       - uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff
 
       - name: Install locked Node tooling
@@ -188,6 +191,9 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version-file: .python-version
       - uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff
 
       - name: Install locked Node tooling
@@ -468,6 +474,9 @@ jobs:
           cache: npm
 
       # actions/download-artifact v8
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version-file: .python-version
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           pattern: native-release-*

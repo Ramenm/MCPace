@@ -6,6 +6,7 @@ import test from "node:test";
 import { repoRoot } from "../../scripts/lib/project-metadata.mjs";
 import { cleanChildEnv } from "../../scripts/lib/safe-child-env.mjs";
 import {
+	publishFileNoReplaceSync,
 	readRegularFileStableSync,
 	withFileLockSync,
 } from "../../scripts/lib/atomic-fs.mjs";
@@ -24,28 +25,56 @@ test("atomic filesystem helper uses exclusive temp files, stable file descriptor
 	assert.doesNotMatch(source, /fs\.accessSync/);
 });
 
-test("release builder avoids access-before-use, non-atomic copy and visible archive unlink patterns", () => {
+
+
+test("atomic no-replace publication never overwrites an existing artifact", () => {
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mcpace-publish-no-replace-"));
+	try {
+		const candidate = path.join(tmp, ".archive.candidate");
+		const target = path.join(tmp, "archive.zip");
+		fs.writeFileSync(candidate, "new");
+		fs.writeFileSync(target, "old");
+		assert.throws(
+			() => publishFileNoReplaceSync(candidate, target),
+			/EEXIST|exists|replace/i,
+		);
+		assert.equal(fs.readFileSync(target, "utf8"), "old");
+		assert.equal(fs.readFileSync(candidate, "utf8"), "new");
+
+		fs.rmSync(target);
+		const published = publishFileNoReplaceSync(candidate, target);
+		assert.equal(fs.readFileSync(target, "utf8"), "new");
+		assert.equal(fs.existsSync(candidate), false);
+		assert.equal(published.candidateRemoved, true);
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+test("release builder stages verified candidates and publishes them without replacement", () => {
 	const source = read("scripts/build-release-artifacts.mjs");
 	assert.match(source, /copyRegularFileNoFollowSync/);
 	assert.match(source, /lstatStableDirectorySync/);
 	assert.match(source, /withFileLockSync/);
-	assert.match(source, /writeFileAtomicSync\(\s*manifestPath/);
+	assert.match(source, /writeFileAtomicSync\(\s*manifestCandidatePath/);
+	assert.match(source, /publishFileNoReplaceSync\(archiveCandidatePath, archivePath\)/);
+	assert.match(source, /publishFileNoReplaceSync\(manifestCandidatePath, manifestPath\)/);
 	assert.doesNotMatch(source, /fs\.existsSync\(source\)/);
 	assert.doesNotMatch(source, /fs\.copyFileSync/);
 	assert.doesNotMatch(source, /fs\.rmSync\(archivePath/);
 	assert.doesNotMatch(source, /fs\.writeFileSync\(manifestPath/);
 });
 
-test("zip writer reads archived files from stable file descriptors and writes atomically", () => {
-	const source = read("scripts/lib/zip-writer.mjs");
+test("ZIP policy snapshots source files before delegating atomic encoding", () => {
+	const writer = read("scripts/lib/zip-writer.mjs");
+	const encoder = read("tools/release/deterministic_zip.py");
 	assert.match(
-		source,
+		writer,
 		/readRegularFileStableSync\(absolutePath, \{ maxBytes: maxFileBytes \}\)/,
 	);
-	assert.match(source, /writeFileAtomicSync\(\s*archivePath/);
-	assert.match(source, /validateSafeZipPath/);
-	assert.doesNotMatch(source, /fs\.statSync\(absolutePath\)/);
-	assert.doesNotMatch(source, /fs\.readFileSync\(absolutePath\)/);
+	assert.match(writer, /encodeDeterministicZipSync/);
+	assert.match(encoder, /O_NOFOLLOW/);
+	assert.match(encoder, /tempfile\.mkstemp[\s\S]*os\.fsync[\s\S]*os\.replace/);
 });
 
 test("stable regular-file reader rejects symlink inputs instead of following them", (t) => {

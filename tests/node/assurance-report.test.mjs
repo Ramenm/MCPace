@@ -30,6 +30,32 @@ function parseJson(source, label) {
 	}
 }
 
+const CONDITION_POLL_INTERVAL_MS = 20;
+const CONDITION_TIMEOUT_MS = 2_000;
+
+async function waitForValue(readValue, label) {
+	const deadline = Date.now() + CONDITION_TIMEOUT_MS;
+	for (;;) {
+		const value = readValue();
+		if (value) return value;
+		const remaining = deadline - Date.now();
+		if (remaining <= 0) throw new Error(`timed out waiting for ${label}`);
+		await new Promise((resolve) =>
+			setTimeout(resolve, Math.min(CONDITION_POLL_INTERVAL_MS, remaining)),
+		);
+	}
+}
+
+function processIsGone(pid) {
+	try {
+		process.kill(pid, 0);
+		return false;
+	} catch (error) {
+		if (error?.code === "ESRCH") return true;
+		throw error;
+	}
+}
+
 function runAssuranceJson() {
 	const result = spawnSync(
 		process.execPath,
@@ -120,6 +146,10 @@ test("project assurance model checks user-visible truth, safety, and unverified 
 		"server-launch-visible",
 		"add-server-preflight",
 		"http-boundary",
+		"outbound-network-boundary",
+		"application-architecture-boundary",
+		"approval-authority-boundary",
+		"state-durability-boundary",
 		"human-in-loop-tools",
 		"release-reproducibility",
 		"rust-runtime-unverified-here",
@@ -433,14 +463,11 @@ setTimeout(() => process.exit(0), 50);
 	});
 	let descendantPid;
 	try {
-		for (let attempt = 0; attempt < 100; attempt += 1) {
-			if (fs.existsSync(pidFile)) {
-				descendantPid = Number(fs.readFileSync(pidFile, "utf8"));
-				break;
-			}
-			await new Promise((resolve) => setTimeout(resolve, 20));
-		}
-		assert.ok(descendantPid, "leader did not publish the descendant pid");
+		descendantPid = await waitForValue(() => {
+			if (!fs.existsSync(pidFile)) return null;
+			const value = Number(fs.readFileSync(pidFile, "utf8"));
+			return Number.isSafeInteger(value) && value > 0 ? value : null;
+		}, "leader to publish the descendant pid");
 		if (leader.exitCode === null) {
 			await new Promise((resolve) => leader.once("exit", resolve));
 		}
@@ -448,8 +475,10 @@ setTimeout(() => process.exit(0), 50);
 		const cleanup = await stopProcessTree(leader, [descendantPid]);
 		assert.equal(cleanup.verified, true);
 		assert.deepEqual(cleanup.ownedPids, [descendantPid]);
-		await new Promise((resolve) => setTimeout(resolve, 100));
-		assert.throws(() => process.kill(descendantPid, 0), /ESRCH/);
+		await waitForValue(
+			() => processIsGone(descendantPid),
+			"detached descendant process to terminate",
+		);
 	} finally {
 		if (descendantPid) {
 			try {

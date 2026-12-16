@@ -17,6 +17,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  standard-workflow-and-secret-tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6
+        with:
+          node-version-file: .nvmrc
+      - name: Install pinned standard tools
+        uses: aquaproj/aqua-installer@96a9bc20066c5bf5e275b41019cfc165b25f4e2e # v4.0.5
+        with:
+          aqua_version: v2.43.1
+      - name: Run actionlint, zizmor, and gitleaks
+        run: node scripts/tooling-preflight.mjs --enforce-standard
+
   dependency-review:
     if: github.event_name == 'pull_request' && (github.repository_visibility == 'public' || vars.MCPACE_ENABLE_PRIVATE_DEPENDENCY_REVIEW == 'true')
     runs-on: ubuntu-latest

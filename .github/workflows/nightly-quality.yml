@@ -1,0 +1,81 @@
+name: nightly-quality
+
+on:
+  schedule:
+    - cron: "31 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-quality-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff # 1.95.0
+        with:
+          components: llvm-tools-preview
+      - name: Install pinned coverage tools
+        run: |
+          cargo install cargo-nextest --version 0.9.137 --locked
+          cargo install cargo-llvm-cov --version 0.8.6 --locked
+      - name: Run the full Rust suite without retries
+        run: cargo nextest run --locked --profile ci
+      - name: Generate LCOV coverage
+        run: cargo llvm-cov nextest --locked --workspace --all-features --lcov --output-path target/llvm-cov/lcov.info
+      - name: Upload LCOV coverage
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: rust-lcov
+          path: target/llvm-cov/lcov.info
+          if-no-files-found: error
+
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff # 1.95.0
+      - name: Install pinned mutation tool
+        run: cargo install cargo-mutants --version 27.0.0 --locked
+      - name: Run mutation testing
+        run: cargo mutants --workspace --locked
+      - name: Upload mutation results
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: rust-mutants
+          path: mutants.out
+          if-no-files-found: warn
+
+  fuzz-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@eac0f66a48bc4b70a10b9acd4c4e930f835d95ff
+        with:
+          toolchain: nightly-2026-07-01
+      - name: Install pinned fuzzing tool
+        run: cargo install cargo-fuzz --version 0.13.1 --locked
+      - name: Fuzz JSON parsing and round trips
+        run: cargo +nightly fuzz run json_parse -- -max_total_time=60
+      - name: Upload fuzz failures
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: rust-fuzz-artifacts
+          path: fuzz/artifacts
+          if-no-files-found: ignore

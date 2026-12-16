@@ -23,7 +23,9 @@ Desktop.ini
 # memory-bank/ is intentionally tracked because release-manifest.json requires it.
 /.omx/
 /.omc/
+/.mainhub/
 /.pi-subagents/
+/.runtime/
 /.artifacts/
 /.claude/
 /.playwright-mcp/
@@ -93,3 +95,9 @@ worktrees/
 *.log
 *.tmp
 *.temp
+
+# cargo-fuzz generated corpus, crashes, and build output
+/fuzz/artifacts/
+/fuzz/corpus/
+/fuzz/coverage/
+/fuzz/target/
