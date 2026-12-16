@@ -143,3 +143,41 @@ fn validate_request_envelope_rejects_array_params() {
         .expect_err("MCP params must use object form")
         .contains("params"));
 }
+
+#[test]
+fn base64_sentinel_codec_roundtrips_non_ascii_and_rejects_malformed_inputs() {
+    assert_eq!(encode_mcp_header_value("get_weather"), "get_weather");
+    let encoded_utf8 = encode_mcp_header_value("café");
+    assert_eq!(encoded_utf8, "=?base64?Y2Fmw6k=?=");
+    assert_eq!(decode_mcp_header_value(&encoded_utf8).unwrap(), "café");
+
+    let encoded_sentinel_literal = encode_mcp_header_value("=?base64?literal?=");
+    assert!(encoded_sentinel_literal.starts_with(BASE64_SENTINEL_PREFIX));
+    assert_eq!(
+        decode_mcp_header_value(&encoded_sentinel_literal).unwrap(),
+        "=?base64?literal?="
+    );
+
+    assert!(decode_mcp_header_value("=?base64?Y2Fmw6k=").is_err());
+    assert!(decode_mcp_header_value("=?base64?abc?=").is_err());
+    assert!(decode_mcp_header_value("=?base64?****?=").is_err());
+    assert!(decode_mcp_header_value("=?base64?//8=?=").is_err());
+}
+
+#[test]
+fn unsupported_protocol_version_error_data_lists_dual_era_versions() {
+    let data = unsupported_protocol_version_error_data("2027-01-01");
+    assert_eq!(
+        json_helpers::string_at_path(&data, &["requested"]),
+        Some("2027-01-01")
+    );
+    let supported = json_helpers::value_at_path(&data, &["supported"])
+        .and_then(JsonValue::as_array)
+        .expect("supported versions array");
+    assert!(supported
+        .iter()
+        .any(|value| value.as_str() == Some("2026-07-28")));
+    assert!(supported
+        .iter()
+        .any(|value| value.as_str() == Some("2025-11-25")));
+}

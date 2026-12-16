@@ -31,6 +31,8 @@ fn https_post_and_delete_reject_private_and_metadata_targets_before_connection()
             super::HttpsPostOptions {
                 session_id: Some("test-session"),
                 protocol_version: mcp::CURRENT_PROTOCOL_VERSION,
+                mcp_method: None,
+                mcp_name: None,
                 expected_id: Some(1),
                 timeout: Duration::from_secs(1),
                 headers: &headers,
@@ -445,4 +447,161 @@ fn mcp_session_id_forwarding_rejects_control_characters() {
         "session\r\nInjected: bad"
     ));
     assert!(!text_utils::valid_http_header_value("session with spaces"));
+}
+
+#[test]
+fn stateless_2026_upstream_is_auto_detected_without_initialized_or_delete() {
+    let _local_server_guard = crate::LOCAL_SERVER_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let listener = crate::bind_loopback_test_listener();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut seen_methods = Vec::new();
+        let mut seen_delete = false;
+        // Expect exactly 3 requests per run: initialize (rejected 404) -> server/discover -> tools/call.
+        while seen_methods.len() < 3 && Instant::now() < deadline {
+            let (mut stream, _) = match listener.accept() {
+                Ok(connection) => connection,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                Err(error) => panic!("test listener accept failed: {error}"),
+            };
+            let request = read_test_request(&mut stream);
+            if request.starts_with("DELETE ") {
+                seen_delete = true;
+                write_test_response(&mut stream, "405 Method Not Allowed", "", false);
+                continue;
+            }
+            let (head, body) = request.split_once("\r\n\r\n").unwrap();
+            let parsed = parse_str(body.trim()).unwrap();
+            let method = json_helpers::string_at_path(&parsed, &["method"])
+                .unwrap()
+                .to_string();
+            let id = json_helpers::value_at_path(&parsed, &["id"])
+                .cloned()
+                .unwrap_or(JsonValue::Null);
+            seen_methods.push(method.clone());
+
+            match method.as_str() {
+                "initialize" => {
+                    let err = mcp::error(
+                        id,
+                        mcp::ERROR_METHOD_NOT_FOUND,
+                        "initialize is not supported in 2026-07-28",
+                        None,
+                    )
+                    .to_compact_string();
+                    write_test_response(&mut stream, "404 Not Found", &err, false);
+                }
+                "server/discover" => {
+                    assert!(
+                        head.contains("MCP-Protocol-Version: 2026-07-28"),
+                        "missing 2026 version header: {head}"
+                    );
+                    assert!(
+                        head.contains("Mcp-Method: server/discover"),
+                        "missing Mcp-Method header: {head}"
+                    );
+                    assert!(
+                        !head.to_ascii_lowercase().contains("mcp-session-id:"),
+                        "stateless request must not send Mcp-Session-Id: {head}"
+                    );
+                    assert_eq!(
+                        json_helpers::string_at_path(
+                            &parsed,
+                            &["params", "_meta", mcp::META_PROTOCOL_VERSION_KEY]
+                        ),
+                        Some("2026-07-28")
+                    );
+                    let resp = mcp::result(
+                        id,
+                        JsonValue::object([
+                            ("resultType", JsonValue::string("complete")),
+                            (
+                                "supportedVersions",
+                                JsonValue::array([JsonValue::string("2026-07-28")]),
+                            ),
+                            (
+                                "capabilities",
+                                JsonValue::object([("tools", mcp::empty_object())]),
+                            ),
+                        ]),
+                    )
+                    .to_compact_string();
+                    write_test_response(&mut stream, "200 OK", &resp, false);
+                }
+                "tools/call" => {
+                    assert!(head.contains("MCP-Protocol-Version: 2026-07-28"), "{head}");
+                    assert!(head.contains("Mcp-Method: tools/call"), "{head}");
+                    let raw_name_header = head
+                        .lines()
+                        .find_map(|line| {
+                            let (k, v) = line.split_once(':')?;
+                            k.eq_ignore_ascii_case("mcp-name").then(|| v.trim())
+                        })
+                        .expect("Mcp-Name header must be present for tools/call");
+                    assert!(
+                        raw_name_header.starts_with(mcp::BASE64_SENTINEL_PREFIX),
+                        "non-ASCII tool name must use Base64 sentinel: {raw_name_header}"
+                    );
+                    assert_eq!(
+                        mcp::decode_mcp_header_value(raw_name_header).unwrap(),
+                        "café_tool"
+                    );
+                    let resp = mcp::result(
+                        id,
+                        JsonValue::object([
+                            ("resultType", JsonValue::string("complete")),
+                            (
+                                "content",
+                                JsonValue::array([JsonValue::object([
+                                    ("type", JsonValue::string("text")),
+                                    ("text", JsonValue::string("stateless-ok")),
+                                ])]),
+                            ),
+                            ("isError", JsonValue::bool(false)),
+                        ]),
+                    )
+                    .to_compact_string();
+                    write_test_response(&mut stream, "200 OK", &resp, false);
+                }
+                other => panic!("unexpected stateless upstream method: {other}"),
+            }
+        }
+        (seen_methods, seen_delete)
+    });
+
+    let calls = [super::UpstreamToolCall {
+        tool: "café_tool".to_string(),
+        arguments: mcp::empty_object(),
+    }];
+    let results =
+        super::run_http_tool_calls(&test_http_server(port), &calls, Duration::from_secs(3))
+            .expect("stateless 2026-07-28 upstream call should succeed");
+    assert_eq!(results.len(), 1);
+    let content = json_helpers::value_at_path(&results[0], &["upstreamResult", "content"])
+        .and_then(JsonValue::as_array)
+        .expect("upstreamResult.content array");
+    assert_eq!(
+        json_helpers::string_at_path(&content[0], &["text"]),
+        Some("stateless-ok")
+    );
+    let (seen_methods, seen_delete) = handle.join().unwrap();
+    assert_eq!(
+        seen_methods,
+        vec![
+            "initialize".to_string(),
+            "server/discover".to_string(),
+            "tools/call".to_string()
+        ]
+    );
+    assert!(
+        !seen_delete,
+        "stateless 2026-07-28 upstream client must never issue DELETE"
+    );
 }

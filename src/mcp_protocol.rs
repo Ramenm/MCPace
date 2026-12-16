@@ -3,10 +3,27 @@ use crate::json_helpers;
 use std::fmt;
 
 pub const CURRENT_PROTOCOL_VERSION: &str = "2025-11-25";
+pub const STATELESS_PROTOCOL_VERSION: &str = "2026-07-28";
 pub const STREAMABLE_HTTP_DEFAULT_PROTOCOL_VERSION: &str = "2025-03-26";
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[&str] =
     &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+pub const SUPPORTED_STATELESS_PROTOCOL_VERSIONS: &[&str] = &[STATELESS_PROTOCOL_VERSION];
+pub const DUAL_ERA_SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &[
+    "2026-07-28",
+    "2025-11-25",
+    "2025-06-18",
+    "2025-03-26",
+    "2024-11-05",
+];
 pub const SERVER_NAME: &str = "mcpace";
+
+pub const META_PROTOCOL_VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
+pub const META_CLIENT_INFO_KEY: &str = "io.modelcontextprotocol/clientInfo";
+pub const META_CLIENT_CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
+pub const META_SERVER_INFO_KEY: &str = "io.modelcontextprotocol/serverInfo";
+
+pub const BASE64_SENTINEL_PREFIX: &str = "=?base64?";
+pub const BASE64_SENTINEL_SUFFIX: &str = "?=";
 
 pub const JSONRPC_VERSION: &str = "2.0";
 pub const ERROR_PARSE: i64 = -32700;
@@ -16,6 +33,8 @@ pub const ERROR_INVALID_PARAMS: i64 = -32602;
 pub const ERROR_INTERNAL: i64 = -32603;
 pub const ERROR_HEADER_MISMATCH: i64 = -32001;
 pub const ERROR_NOT_INITIALIZED: i64 = -32002;
+pub const ERROR_STATELESS_HEADER_MISMATCH: i64 = -32020;
+pub const ERROR_UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum McpProtocolError {
@@ -123,6 +142,139 @@ impl From<McpProtocolError> for String {
 
 pub fn is_supported_protocol_version(requested: &str) -> bool {
     SUPPORTED_PROTOCOL_VERSIONS.contains(&requested)
+}
+
+pub fn is_stateless_protocol_version(requested: &str) -> bool {
+    SUPPORTED_STATELESS_PROTOCOL_VERSIONS.contains(&requested)
+}
+
+pub fn is_dual_era_supported_protocol_version(requested: &str) -> bool {
+    DUAL_ERA_SUPPORTED_PROTOCOL_VERSIONS.contains(&requested)
+}
+
+pub fn unsupported_protocol_version_error_data(requested: &str) -> JsonValue {
+    JsonValue::object([
+        (
+            "supported",
+            JsonValue::array(
+                DUAL_ERA_SUPPORTED_PROTOCOL_VERSIONS
+                    .iter()
+                    .copied()
+                    .map(JsonValue::string),
+            ),
+        ),
+        ("requested", JsonValue::string(requested)),
+    ])
+}
+
+pub fn encode_mcp_header_value(value: &str) -> String {
+    let is_plain_header_safe = !value.is_empty()
+        && !value.starts_with(' ')
+        && !value.ends_with(' ')
+        && !value.starts_with(BASE64_SENTINEL_PREFIX)
+        && value
+            .bytes()
+            .all(|byte| byte == b' ' || (0x21..=0x7e).contains(&byte));
+    if is_plain_header_safe {
+        value.to_string()
+    } else {
+        format!(
+            "{}{}{}",
+            BASE64_SENTINEL_PREFIX,
+            base64_encode_standard(value.as_bytes()),
+            BASE64_SENTINEL_SUFFIX
+        )
+    }
+}
+
+pub fn decode_mcp_header_value(raw: &str) -> Result<String, &'static str> {
+    if let Some(rest) = raw.strip_prefix(BASE64_SENTINEL_PREFIX) {
+        let Some(encoded) = rest.strip_suffix(BASE64_SENTINEL_SUFFIX) else {
+            return Err("unterminated Base64 sentinel header value");
+        };
+        let bytes = base64_decode_standard(encoded)?;
+        return String::from_utf8(bytes)
+            .map_err(|_| "Base64 sentinel header value is not valid UTF-8");
+    }
+    Ok(raw.to_string())
+}
+
+pub fn base64_encode_standard(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut output = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        output.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        output.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            output.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
+        } else {
+            output.push('=');
+        }
+        if chunk.len() > 2 {
+            output.push(TABLE[(triple & 0x3f) as usize] as char);
+        } else {
+            output.push('=');
+        }
+    }
+    output
+}
+
+pub fn base64_decode_standard(input: &str) -> Result<Vec<u8>, &'static str> {
+    let bytes = input.as_bytes();
+    if bytes.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !bytes.len().is_multiple_of(4) {
+        return Err("invalid Base64 length");
+    }
+    let mut output = Vec::with_capacity((bytes.len() / 4) * 3);
+    let total_chunks = bytes.len() / 4;
+    for (chunk_idx, chunk) in bytes.chunks_exact(4).enumerate() {
+        let is_last = chunk_idx + 1 == total_chunks;
+        let v0 = base64_val(chunk[0]).ok_or("invalid Base64 character")?;
+        let v1 = base64_val(chunk[1]).ok_or("invalid Base64 character")?;
+        let pad2 = chunk[2] == b'=';
+        let pad3 = chunk[3] == b'=';
+        if (pad2 || pad3) && !is_last {
+            return Err("unexpected Base64 padding before final quantum");
+        }
+        if pad2 && !pad3 {
+            return Err("malformed Base64 padding");
+        }
+        output.push((v0 << 2) | (v1 >> 4));
+        if pad2 {
+            if (v1 & 0x0f) != 0 {
+                return Err("non-canonical Base64 trailing bits");
+            }
+            break;
+        }
+        let v2 = base64_val(chunk[2]).ok_or("invalid Base64 character")?;
+        output.push((v1 << 4) | (v2 >> 2));
+        if pad3 {
+            if (v2 & 0x03) != 0 {
+                return Err("non-canonical Base64 trailing bits");
+            }
+            break;
+        }
+        let v3 = base64_val(chunk[3]).ok_or("invalid Base64 character")?;
+        output.push((v2 << 6) | v3);
+    }
+    Ok(output)
+}
+
+fn base64_val(byte: u8) -> Option<u8> {
+    match byte {
+        b'A'..=b'Z' => Some(byte - b'A'),
+        b'a'..=b'z' => Some(byte - b'a' + 26),
+        b'0'..=b'9' => Some(byte - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
 }
 
 pub fn method_is_notification(method: &str) -> bool {

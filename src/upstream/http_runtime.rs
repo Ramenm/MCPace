@@ -32,9 +32,23 @@ struct HttpResponse {
 struct HttpsPostOptions<'a> {
     session_id: Option<&'a str>,
     protocol_version: &'a str,
+    mcp_method: Option<&'a str>,
+    mcp_name: Option<&'a str>,
     expected_id: Option<i64>,
     timeout: Duration,
     headers: &'a BTreeMap<String, String>,
+}
+
+enum UpstreamHttpMode {
+    Legacy { session_id: Option<String> },
+    Stateless,
+}
+
+struct UpstreamHttpSession {
+    target: ParsedHttpUrl,
+    agent: Option<ureq::Agent>,
+    protocol_version: String,
+    mode: UpstreamHttpMode,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,27 +99,20 @@ pub(super) fn run_http_request(
     timeout: Duration,
 ) -> HttpUpstreamResult<JsonValue> {
     let deadline = Instant::now() + timeout;
-    let (target, agent, session_id, protocol_version) = initialize_http_session(server, deadline)?;
+    let session = connect_http_session(server, deadline)?;
     let result = (|| {
         let remaining = remaining_http_timeout(deadline, &server.name, method)?;
-        let response = post_json(
-            &target,
-            jsonrpc_request(METHOD_ID, method, params),
-            session_id.as_deref(),
-            &protocol_version,
+        let response = post_session_request(
+            &session,
+            METHOD_ID,
+            method,
+            params,
             remaining,
             &server.headers,
-            agent.as_ref(),
         )?;
         jsonrpc_result(&server.name, method, METHOD_ID, &response)
     })();
-    terminate_http_session_before_deadline(
-        &target,
-        session_id.as_deref(),
-        &protocol_version,
-        deadline,
-        &server.headers,
-    );
+    close_http_session(&session, deadline, &server.headers);
     result
 }
 
@@ -114,7 +121,7 @@ pub(super) fn run_http_tools_list(
     timeout: Duration,
 ) -> HttpUpstreamResult<JsonValue> {
     let deadline = Instant::now() + timeout;
-    let (target, agent, session_id, protocol_version) = initialize_http_session(server, deadline)?;
+    let session = connect_http_session(server, deadline)?;
     let result = (|| {
         let mut pagination = ToolListPagination::new();
         let mut cursor: Option<String> = None;
@@ -124,14 +131,13 @@ pub(super) fn run_http_tools_list(
             let params = cursor
                 .as_ref()
                 .map(|cursor| JsonValue::object([("cursor", JsonValue::string(cursor.clone()))]));
-            let response = post_json(
-                &target,
-                jsonrpc_request(request_id, "tools/list", params),
-                session_id.as_deref(),
-                &protocol_version,
+            let response = post_session_request(
+                &session,
+                request_id,
+                "tools/list",
+                params,
                 remaining_http_timeout(deadline, &server.name, "tools/list pagination")?,
                 &server.headers,
-                agent.as_ref(),
             )?;
             let page_result = jsonrpc_result(&server.name, "tools/list", request_id, &response)?;
             cursor = pagination
@@ -143,13 +149,7 @@ pub(super) fn run_http_tools_list(
             }
         }
     })();
-    terminate_http_session_before_deadline(
-        &target,
-        session_id.as_deref(),
-        &protocol_version,
-        deadline,
-        &server.headers,
-    );
+    close_http_session(&session, deadline, &server.headers);
     result
 }
 
@@ -159,7 +159,7 @@ pub(super) fn run_http_tool_calls(
     timeout: Duration,
 ) -> HttpUpstreamResult<Vec<JsonValue>> {
     let deadline = Instant::now() + timeout;
-    let (target, agent, session_id, protocol_version) = initialize_http_session(server, deadline)?;
+    let session = connect_http_session(server, deadline)?;
     let mut results = Vec::new();
     let calls_result = (|| {
         for (index, call) in calls.iter().enumerate() {
@@ -173,21 +173,16 @@ pub(super) fn run_http_tool_calls(
                         error,
                     ))
                 })?;
-            let response = post_json(
-                &target,
-                jsonrpc_request(
-                    request_id,
-                    "tools/call",
-                    Some(JsonValue::object([
-                        ("name", JsonValue::string(&call.tool)),
-                        ("arguments", call.arguments.clone()),
-                    ])),
-                ),
-                session_id.as_deref(),
-                &protocol_version,
+            let response = post_session_request(
+                &session,
+                request_id,
+                "tools/call",
+                Some(JsonValue::object([
+                    ("name", JsonValue::string(&call.tool)),
+                    ("arguments", call.arguments.clone()),
+                ])),
                 remaining,
                 &server.headers,
-                agent.as_ref(),
             )
             .map_err(|error| {
                 HttpUpstreamError::new(batch_tool_call_error(
@@ -226,20 +221,14 @@ pub(super) fn run_http_tool_calls(
         }
         Ok(())
     })();
-    terminate_http_session_before_deadline(
-        &target,
-        session_id.as_deref(),
-        &protocol_version,
-        deadline,
-        &server.headers,
-    );
+    close_http_session(&session, deadline, &server.headers);
     calls_result.map(|()| results)
 }
 
-fn initialize_http_session(
+fn connect_http_session(
     server: &UpstreamServerConfig,
     deadline: Instant,
-) -> HttpUpstreamResult<(ParsedHttpUrl, Option<ureq::Agent>, Option<String>, String)> {
+) -> HttpUpstreamResult<UpstreamHttpSession> {
     let url = server.url.as_deref().ok_or_else(|| {
         format!(
             "HTTP upstream server '{}' has no url configured",
@@ -274,6 +263,8 @@ fn initialize_http_session(
         initialize,
         None,
         mcp::CURRENT_PROTOCOL_VERSION,
+        None,
+        None,
         initial_timeout,
         &server.headers,
         agent.as_ref(),
@@ -287,6 +278,18 @@ fn initialize_http_session(
     ) {
         Ok(result) => result,
         Err(error) => {
+            if should_probe_stateless_after_initialize_rejection(&initialize_response) {
+                if let Ok(stateless_session) =
+                    probe_stateless_http_session(server, &target, agent.as_ref(), deadline)
+                {
+                    return Ok(UpstreamHttpSession {
+                        target,
+                        agent,
+                        protocol_version: stateless_session,
+                        mode: UpstreamHttpMode::Stateless,
+                    });
+                }
+            }
             terminate_http_session_before_deadline(
                 &target,
                 session_id.as_deref(),
@@ -319,6 +322,8 @@ fn initialize_http_session(
         initialized,
         session_id.as_deref(),
         &protocol_version,
+        None,
+        None,
         remaining_http_timeout(deadline, &server.name, "notifications/initialized")?,
         &server.headers,
         agent.as_ref(),
@@ -349,7 +354,169 @@ fn initialize_http_session(
             return Err(error);
         }
     }
-    Ok((target, agent, session_id, protocol_version))
+    Ok(UpstreamHttpSession {
+        target,
+        agent,
+        protocol_version,
+        mode: UpstreamHttpMode::Legacy { session_id },
+    })
+}
+
+fn should_probe_stateless_after_initialize_rejection(response: &HttpResponse) -> bool {
+    let content_type_lower = response.content_type.to_ascii_lowercase();
+    if content_type_lower.contains("text/html") {
+        return false;
+    }
+    if matches!(response.status, 400 | 404) {
+        return true;
+    }
+    if (200..300).contains(&response.status) {
+        if let Ok(parsed) = parse_str(response.body.trim()) {
+            if let Some(code) =
+                json_helpers::value_at_path(&parsed, &["error", "code"]).and_then(JsonValue::as_i64)
+            {
+                return matches!(
+                    code,
+                    mcp::ERROR_METHOD_NOT_FOUND
+                        | mcp::ERROR_STATELESS_HEADER_MISMATCH
+                        | mcp::ERROR_UNSUPPORTED_PROTOCOL_VERSION
+                        | -32021
+                );
+            }
+        }
+    }
+    false
+}
+
+fn probe_stateless_http_session(
+    server: &UpstreamServerConfig,
+    target: &ParsedHttpUrl,
+    agent: Option<&ureq::Agent>,
+    deadline: Instant,
+) -> HttpUpstreamResult<String> {
+    let remaining = remaining_http_timeout(deadline, &server.name, "server/discover")?;
+    let discover_params = with_stateless_meta(None, mcp::STATELESS_PROTOCOL_VERSION);
+    let discover_response = post_json(
+        target,
+        jsonrpc_request(INITIALIZE_ID, "server/discover", Some(discover_params)),
+        None,
+        mcp::STATELESS_PROTOCOL_VERSION,
+        Some("server/discover"),
+        None,
+        remaining,
+        &server.headers,
+        agent,
+    )?;
+    let discover_result = jsonrpc_result(
+        &server.name,
+        "server/discover",
+        INITIALIZE_ID,
+        &discover_response,
+    )?;
+    let supports_stateless = json_helpers::value_at_path(&discover_result, &["supportedVersions"])
+        .and_then(JsonValue::as_array)
+        .is_some_and(|versions| {
+            versions
+                .iter()
+                .filter_map(JsonValue::as_str)
+                .any(|version| version == mcp::STATELESS_PROTOCOL_VERSION)
+        });
+    if !supports_stateless {
+        return Err(HttpUpstreamError::new(format!(
+            "HTTP upstream server '{}' server/discover did not advertise {}",
+            server.name,
+            mcp::STATELESS_PROTOCOL_VERSION
+        )));
+    }
+    Ok(mcp::STATELESS_PROTOCOL_VERSION.to_string())
+}
+
+fn with_stateless_meta(params: Option<JsonValue>, protocol_version: &str) -> JsonValue {
+    let meta = JsonValue::object([
+        (
+            mcp::META_PROTOCOL_VERSION_KEY,
+            JsonValue::string(protocol_version),
+        ),
+        (
+            mcp::META_CLIENT_INFO_KEY,
+            JsonValue::object([
+                ("name", JsonValue::string("mcpace-upstream-http-bridge")),
+                ("version", JsonValue::string(env!("CARGO_PKG_VERSION"))),
+            ]),
+        ),
+        (mcp::META_CLIENT_CAPABILITIES_KEY, empty_object()),
+    ]);
+    match params {
+        Some(JsonValue::Object(mut map)) => {
+            map.insert("_meta".to_string(), meta);
+            JsonValue::Object(map)
+        }
+        _ => JsonValue::object([("_meta", meta)]),
+    }
+}
+
+fn stateless_name_header_for_request(method: &str, params: Option<&JsonValue>) -> Option<String> {
+    let params = params?;
+    let raw = match method {
+        "tools/call" | "prompts/get" => json_helpers::string_at_path(params, &["name"]),
+        "resources/read" => json_helpers::string_at_path(params, &["uri"]),
+        _ => None,
+    }?;
+    Some(mcp::encode_mcp_header_value(raw))
+}
+
+fn post_session_request(
+    session: &UpstreamHttpSession,
+    id: i64,
+    method: &str,
+    params: Option<JsonValue>,
+    timeout: Duration,
+    headers: &BTreeMap<String, String>,
+) -> HttpUpstreamResult<HttpResponse> {
+    match &session.mode {
+        UpstreamHttpMode::Legacy { session_id } => post_json(
+            &session.target,
+            jsonrpc_request(id, method, params),
+            session_id.as_deref(),
+            &session.protocol_version,
+            None,
+            None,
+            timeout,
+            headers,
+            session.agent.as_ref(),
+        ),
+        UpstreamHttpMode::Stateless => {
+            let mcp_name = stateless_name_header_for_request(method, params.as_ref());
+            let stateless_params = with_stateless_meta(params, &session.protocol_version);
+            post_json(
+                &session.target,
+                jsonrpc_request(id, method, Some(stateless_params)),
+                None,
+                &session.protocol_version,
+                Some(method),
+                mcp_name.as_deref(),
+                timeout,
+                headers,
+                session.agent.as_ref(),
+            )
+        }
+    }
+}
+
+fn close_http_session(
+    session: &UpstreamHttpSession,
+    deadline: Instant,
+    headers: &BTreeMap<String, String>,
+) {
+    if let UpstreamHttpMode::Legacy { session_id } = &session.mode {
+        terminate_http_session_before_deadline(
+            &session.target,
+            session_id.as_deref(),
+            &session.protocol_version,
+            deadline,
+            headers,
+        );
+    }
 }
 
 fn remaining_http_timeout(
@@ -452,11 +619,14 @@ fn jsonrpc_request(id: i64, method: &str, params: Option<JsonValue>) -> JsonValu
     JsonValue::object(entries)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn post_json(
     target: &ParsedHttpUrl,
     payload: JsonValue,
     session_id: Option<&str>,
     protocol_version: &str,
+    mcp_method: Option<&str>,
+    mcp_name: Option<&str>,
     timeout: Duration,
     headers: &BTreeMap<String, String>,
     agent: Option<&ureq::Agent>,
@@ -472,6 +642,8 @@ fn post_json(
             HttpsPostOptions {
                 session_id,
                 protocol_version,
+                mcp_method,
+                mcp_name,
                 expected_id,
                 timeout,
                 headers,
@@ -486,6 +658,12 @@ fn post_json(
         protocol_version,
         body.len()
     );
+    if let Some(method) = mcp_method {
+        request.push_str(&format!("Mcp-Method: {}\r\n", method));
+    }
+    if let Some(name) = mcp_name {
+        request.push_str(&format!("Mcp-Name: {}\r\n", name));
+    }
     append_configured_headers(&mut request, headers);
     if let Some(session_id) = session_id {
         if !text_utils::valid_http_header_value(session_id) {
@@ -561,6 +739,12 @@ fn post_json_https(
         .header("Accept", "application/json, text/event-stream")
         .header("Content-Type", "application/json")
         .header("MCP-Protocol-Version", options.protocol_version);
+    if let Some(method) = options.mcp_method {
+        request = request.header("Mcp-Method", method);
+    }
+    if let Some(name) = options.mcp_name {
+        request = request.header("Mcp-Name", name);
+    }
     for (name, value) in options.headers {
         request = request.header(name, value);
     }

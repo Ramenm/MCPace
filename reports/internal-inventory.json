@@ -1,6 +1,6 @@
 {
   "schema": "mcpace.projectInventory.v1",
-  "generatedAt": "2026-12-16T19:14:58.603Z",
+  "generatedAt": "2026-12-16T19:28:35.688Z",
   "root": ".",
   "rootName": "mcpace",
   "commands": [
@@ -244,8 +244,8 @@
     ]
   },
   "counts": {
-    "rustFiles": 201,
-    "rustFunctions": 2682,
+    "rustFiles": 202,
+    "rustFunctions": 2709,
     "publicCommands": 10,
     "hiddenCompatibilityCommands": 6,
     "implementedPublicCommands": 10,
@@ -348,16 +348,16 @@
       "lines": 3147
     },
     {
+      "file": "src/dashboard/tests.rs",
+      "lines": 2932
+    },
+    {
       "file": "src/dashboard.rs",
-      "lines": 2894
+      "lines": 2895
     },
     {
       "file": "src/upstream/lease_runtime.rs",
       "lines": 2772
-    },
-    {
-      "file": "src/dashboard/tests.rs",
-      "lines": 2759
     },
     {
       "file": "src/server/loader.rs",
@@ -405,7 +405,11 @@
     },
     {
       "file": "src/adapter.rs",
-      "lines": 1114
+      "lines": 1115
+    },
+    {
+      "file": "src/upstream/http_runtime.rs",
+      "lines": 1101
     },
     {
       "file": "src/mcp_server/tool_surface.rs",
@@ -414,10 +418,6 @@
     {
       "file": "src/runtimepaths.rs",
       "lines": 1053
-    },
-    {
-      "file": "src/client_catalog.rs",
-      "lines": 978
     }
   ],
   "duplicateFunctionNames": [

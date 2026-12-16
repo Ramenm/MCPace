@@ -16,6 +16,7 @@ mod http_session;
 mod http_tools;
 mod latency;
 mod mcp_http;
+mod mcp_stateless;
 mod operations;
 mod overview;
 mod rate_limit;

@@ -1511,7 +1511,7 @@ fn dashboard_serves_root_and_overview() {
 }
 
 #[test]
-fn http_handshake_era_server_does_not_claim_modern_version_capability() {
+fn http_dual_era_server_supports_stateless_2026_and_rejects_unknown_versions() {
     let _local_server_guard = crate::LOCAL_SERVER_TEST_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1523,37 +1523,210 @@ fn http_handshake_era_server_does_not_claim_modern_version_capability() {
     let server_root = root.clone();
     let handle = thread::spawn(move || {
         let mut stderr = Vec::new();
-        let config = test_config(server_root, Some(1), super::ServeSurface::UnifiedServe);
+        let config = test_config(server_root, Some(9), super::ServeSurface::UnifiedServe);
         serve_listener(listener, config, &mut stderr)
     });
 
-    let body = r#"{"jsonrpc":"2.0","id":71,"method":"tools/list"}"#;
-    let mut stream = connect_to_test_listener(addr);
-    write!(
-        stream,
-        "POST /mcp HTTP/1.1\r\nHost: {}\r\nAccept: application/json, text/event-stream\r\nContent-Type: application/json\r\nMCP-Protocol-Version: 2026-07-28\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        addr,
-        body.len(),
-        body
-    ).unwrap();
-    stream.shutdown(std::net::Shutdown::Write).unwrap();
-    let mut response = String::new();
-    stream.read_to_string(&mut response).unwrap();
+    let send_raw = |raw_request: String| -> String {
+        let mut stream = connect_to_test_listener(addr);
+        stream.write_all(raw_request.as_bytes()).unwrap();
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        response
+    };
+
+    // 1. server/discover on 2026-07-28 succeeds statelessly without Mcp-Session-Id.
+    let discover_body = r#"{"jsonrpc":"2.0","id":"disc-1","method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"conformance","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}"#;
+    let discover_resp = send_raw(format!(
+        "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nAccept: application/json, text/event-stream\r\nContent-Type: application/json\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: server/discover\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{discover_body}",
+        discover_body.len()
+    ));
     assert!(
-        response.starts_with("HTTP/1.1 400 Bad Request"),
-        "{response}"
+        discover_resp.starts_with("HTTP/1.1 200 OK"),
+        "{discover_resp}"
     );
     assert!(
-        response.contains("unsupported MCP-Protocol-Version header"),
-        "{response}"
+        !discover_resp
+            .to_ascii_lowercase()
+            .contains("mcp-session-id:"),
+        "stateless 2026-07-28 must never mint Mcp-Session-Id: {discover_resp}"
     );
-    let (_, body) = response.split_once("\r\n\r\n").expect("HTTP response body");
-    let parsed = crate::json::parse_str(body.trim()).expect("JSON-RPC error body");
+    assert!(
+        discover_resp.contains("MCP-Protocol-Version: 2026-07-28"),
+        "{discover_resp}"
+    );
+    let (_, discover_json_raw) = discover_resp.split_once("\r\n\r\n").unwrap();
+    let discover_json = crate::json::parse_str(discover_json_raw.trim()).unwrap();
     assert_eq!(
-        json_helpers::value_at_path(&parsed, &["error", "code"]).and_then(JsonValue::as_i64),
-        Some(crate::mcp_protocol::ERROR_INVALID_REQUEST),
-        "a handshake-only server must not identify itself as a modern server"
+        json_helpers::string_at_path(&discover_json, &["result", "resultType"]),
+        Some("complete")
     );
+    assert_eq!(
+        json_helpers::string_at_path(&discover_json, &["result", "cacheScope"]),
+        Some("public")
+    );
+    assert_eq!(
+        json_helpers::string_at_path(
+            &discover_json,
+            &[
+                "result",
+                "_meta",
+                "io.modelcontextprotocol/serverInfo",
+                "name"
+            ]
+        ),
+        Some("mcpace")
+    );
+    let supported = json_helpers::value_at_path(&discover_json, &["result", "supportedVersions"])
+        .and_then(JsonValue::as_array)
+        .expect("supportedVersions array");
+    assert!(supported.iter().any(|v| v.as_str() == Some("2026-07-28")));
+    assert!(supported.iter().any(|v| v.as_str() == Some("2025-11-25")));
+
+    // 2. tools/list works statelessly with resultType + cache hints and no session.
+    let list_body = r#"{"jsonrpc":"2.0","id":72,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}"#;
+    let list_resp = send_raw(format!(
+        "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nAccept: application/json, text/event-stream\r\nContent-Type: application/json\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/list\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list_body}",
+        list_body.len()
+    ));
+    assert!(list_resp.starts_with("HTTP/1.1 200 OK"), "{list_resp}");
+    let (_, list_json_raw) = list_resp.split_once("\r\n\r\n").unwrap();
+    let list_json = crate::json::parse_str(list_json_raw.trim()).unwrap();
+    assert_eq!(
+        json_helpers::string_at_path(&list_json, &["result", "resultType"]),
+        Some("complete")
+    );
+    assert!(
+        json_helpers::value_at_path(&list_json, &["result", "tools"])
+            .and_then(JsonValue::as_array)
+            .is_some_and(|tools| !tools.is_empty()),
+        "stateless tools/list must return tools"
+    );
+
+    // 3. tools/call accepts Base64 sentinel Mcp-Name header (adapter_profile -> YWRhcHRlcl9wcm9maWxl).
+    let call_body = r#"{"jsonrpc":"2.0","id":73,"method":"tools/call","params":{"name":"adapter_profile","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}"#;
+    let encoded_name = crate::mcp_protocol::base64_encode_standard(b"adapter_profile");
+    let call_resp = send_raw(format!(
+        "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nAccept: application/json, text/event-stream\r\nContent-Type: application/json\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/call\r\nMcp-Name: =?base64?{encoded_name}?=\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{call_body}",
+        call_body.len()
+    ));
+    assert!(call_resp.starts_with("HTTP/1.1 200 OK"), "{call_resp}");
+    let (_, call_json_raw) = call_resp.split_once("\r\n\r\n").unwrap();
+    let call_json = crate::json::parse_str(call_json_raw.trim()).unwrap();
+    assert_eq!(
+        json_helpers::string_at_path(&call_json, &["result", "resultType"]),
+        Some("complete")
+    );
+
+    // 4. Missing required Mcp-Method header returns 400 and -32020.
+    let missing_method_resp = send_raw(format!(
+        "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nAccept: application/json, text/event-stream\r\nContent-Type: application/json\r\nMCP-Protocol-Version: 2026-07-28\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list_body}",
+        list_body.len()
+    ));
+    assert!(
+        missing_method_resp.starts_with("HTTP/1.1 400 Bad Request"),
+        "{missing_method_resp}"
+    );
+    let (_, mm_raw) = missing_method_resp.split_once("\r\n\r\n").unwrap();
+    let mm_json = crate::json::parse_str(mm_raw.trim()).unwrap();
+    assert_eq!(
+        json_helpers::value_at_path(&mm_json, &["error", "code"]).and_then(JsonValue::as_i64),
+        Some(crate::mcp_protocol::ERROR_STATELESS_HEADER_MISMATCH)
+    );
+
+    // 5. Missing MCP-Protocol-Version header on a 2026-07-28 _meta body returns 400 and -32020.
+    let missing_ver_resp = send_raw(format!(
+        "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nAccept: application/json, text/event-stream\r\nContent-Type: application/json\r\nMcp-Method: tools/list\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list_body}",
+        list_body.len()
+    ));
+    assert!(
+        missing_ver_resp.starts_with("HTTP/1.1 400 Bad Request"),
+        "{missing_ver_resp}"
+    );
+    let (_, mv_raw) = missing_ver_resp.split_once("\r\n\r\n").unwrap();
+    let mv_json = crate::json::parse_str(mv_raw.trim()).unwrap();
+    assert_eq!(
+        json_helpers::value_at_path(&mv_json, &["error", "code"]).and_then(JsonValue::as_i64),
+        Some(crate::mcp_protocol::ERROR_STATELESS_HEADER_MISMATCH)
+    );
+
+    // 6. Missing params._meta on 2026-07-28 returns 400 and -32602.
+    let no_meta_body = r#"{"jsonrpc":"2.0","id":74,"method":"tools/list"}"#;
+    let no_meta_resp = send_raw(format!(
+        "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nAccept: application/json, text/event-stream\r\nContent-Type: application/json\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/list\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{no_meta_body}",
+        no_meta_body.len()
+    ));
+    assert!(
+        no_meta_resp.starts_with("HTTP/1.1 400 Bad Request"),
+        "{no_meta_resp}"
+    );
+    let (_, nm_raw) = no_meta_resp.split_once("\r\n\r\n").unwrap();
+    let nm_json = crate::json::parse_str(nm_raw.trim()).unwrap();
+    assert_eq!(
+        json_helpers::value_at_path(&nm_json, &["error", "code"]).and_then(JsonValue::as_i64),
+        Some(crate::mcp_protocol::ERROR_INVALID_PARAMS)
+    );
+
+    // 7. Unsupported method (legacy initialize) on 2026-07-28 returns 404 and -32601.
+    let init_2026_body = r#"{"jsonrpc":"2.0","id":75,"method":"initialize","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}"#;
+    let init_2026_resp = send_raw(format!(
+        "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nAccept: application/json, text/event-stream\r\nContent-Type: application/json\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: initialize\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{init_2026_body}",
+        init_2026_body.len()
+    ));
+    assert!(
+        init_2026_resp.starts_with("HTTP/1.1 404 Not Found"),
+        "{init_2026_resp}"
+    );
+    let (_, i26_raw) = init_2026_resp.split_once("\r\n\r\n").unwrap();
+    let i26_json = crate::json::parse_str(i26_raw.trim()).unwrap();
+    assert_eq!(
+        json_helpers::value_at_path(&i26_json, &["error", "code"]).and_then(JsonValue::as_i64),
+        Some(crate::mcp_protocol::ERROR_METHOD_NOT_FOUND)
+    );
+
+    // 8. DELETE /mcp with MCP-Protocol-Version: 2026-07-28 returns 405 Allow: POST.
+    let delete_2026_resp = send_raw(format!(
+        "DELETE /mcp HTTP/1.1\r\nHost: {addr}\r\nMCP-Protocol-Version: 2026-07-28\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    ));
+    assert!(
+        delete_2026_resp.starts_with("HTTP/1.1 405 Method Not Allowed"),
+        "{delete_2026_resp}"
+    );
+    assert!(
+        delete_2026_resp.contains("Allow: POST\r\n"),
+        "{delete_2026_resp}"
+    );
+
+    // 9. Unknown protocol version returns 400, -32022, and exact data.supported + data.requested.
+    let unknown_resp = send_raw(format!(
+        "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nAccept: application/json, text/event-stream\r\nContent-Type: application/json\r\nMCP-Protocol-Version: 2027-01-01\r\nMcp-Method: server/discover\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{discover_body}",
+        discover_body.len()
+    ));
+    assert!(
+        unknown_resp.starts_with("HTTP/1.1 400 Bad Request"),
+        "{unknown_resp}"
+    );
+    let (_, unk_raw) = unknown_resp.split_once("\r\n\r\n").unwrap();
+    let unk_json = crate::json::parse_str(unk_raw.trim()).unwrap();
+    assert_eq!(
+        json_helpers::value_at_path(&unk_json, &["error", "code"]).and_then(JsonValue::as_i64),
+        Some(crate::mcp_protocol::ERROR_UNSUPPORTED_PROTOCOL_VERSION)
+    );
+    assert_eq!(
+        json_helpers::string_at_path(&unk_json, &["error", "data", "requested"]),
+        Some("2027-01-01")
+    );
+    let unk_supported = json_helpers::value_at_path(&unk_json, &["error", "data", "supported"])
+        .and_then(JsonValue::as_array)
+        .expect("error.data.supported");
+    assert!(unk_supported
+        .iter()
+        .any(|v| v.as_str() == Some("2026-07-28")));
+    assert!(unk_supported
+        .iter()
+        .any(|v| v.as_str() == Some("2025-11-25")));
+
     assert_eq!(handle.join().unwrap(), 0);
     let _ = fs::remove_dir_all(root);
 }

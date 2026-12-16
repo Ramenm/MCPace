@@ -1,6 +1,6 @@
 use super::{
     empty_object, http_boundary, http_headers, http_session, http_tool_definitions,
-    http_tool_definitions_for_protocol, http_tool_names, now_ms, run_http_tool,
+    http_tool_definitions_for_protocol, http_tool_names, mcp_stateless, now_ms, run_http_tool,
     write_empty_response, write_empty_response_with_headers, write_json_response,
     write_json_response_with_owned_headers, write_text_response, DashboardConfig, HttpRequest,
     McpHttpResponse,
@@ -17,18 +17,36 @@ pub(super) fn handle_mcp_http_route(
     request: &HttpRequest,
     config: &DashboardConfig,
 ) -> Result<(), String> {
+    let is_stateless_header =
+        http_boundary::request_header_string_unique(Some(request), "mcp-protocol-version")
+            .ok()
+            .flatten()
+            .is_some_and(|version| mcp::is_stateless_protocol_version(&version));
+
     match request.method.as_str() {
         "GET" => {
-            // Streamable HTTP reserves GET for an SSE listening stream. MCPace
-            // does not implement that optional stream yet, so every GET must
-            // fail consistently instead of exposing a non-protocol JSON page.
+            // Streamable HTTP 2025-11-25 reserves GET for an optional SSE stream
+            // and 2026-07-28 removes GET/DELETE entirely.
+            let allow = if is_stateless_header {
+                "POST"
+            } else {
+                "POST, DELETE"
+            };
             write_empty_response_with_headers(
                 stream,
                 "405 Method Not Allowed",
-                &[("Allow", "POST, DELETE")],
+                &[("Allow", allow)],
             )?;
         }
         "DELETE" => {
+            if is_stateless_header {
+                write_empty_response_with_headers(
+                    stream,
+                    "405 Method Not Allowed",
+                    &[("Allow", "POST")],
+                )?;
+                return Ok(());
+            }
             let close_result = config
                 .http_session_store
                 .lock()
@@ -186,17 +204,56 @@ fn handle_mcp_http_request(
         ));
     }
     match http_boundary::request_header_string_unique(Some(request), "mcp-protocol-version") {
-        Ok(Some(protocol_header)) if !mcp::is_supported_protocol_version(&protocol_header) => {
+        Ok(Some(protocol_header)) if mcp::is_stateless_protocol_version(&protocol_header) => {
+            return Ok(mcp_stateless::handle_stateless_post(
+                request,
+                &message,
+                method,
+                request_id.as_ref(),
+                &protocol_header,
+                config,
+            ));
+        }
+        Ok(Some(protocol_header))
+            if !mcp::is_dual_era_supported_protocol_version(&protocol_header) =>
+        {
             return Ok(McpHttpResponse::JsonStatus(
                 "400 Bad Request",
-                mcp_error_response(
+                mcp::error(
                     id,
-                    mcp::ERROR_INVALID_REQUEST,
-                    format!("unsupported MCP-Protocol-Version header: {protocol_header}"),
+                    mcp::ERROR_UNSUPPORTED_PROTOCOL_VERSION,
+                    &format!(
+                        "Unsupported protocol version '{}'. Supported versions: {}",
+                        protocol_header,
+                        mcp::DUAL_ERA_SUPPORTED_PROTOCOL_VERSIONS.join(", ")
+                    ),
+                    Some(mcp::unsupported_protocol_version_error_data(
+                        &protocol_header,
+                    )),
                 ),
             ));
         }
-        Ok(_) => {}
+        Ok(None) => {
+            if let Some(body_version) = json_helpers::string_at_path(
+                &message,
+                &["params", "_meta", mcp::META_PROTOCOL_VERSION_KEY],
+            ) {
+                if mcp::is_stateless_protocol_version(body_version)
+                    || !mcp::is_supported_protocol_version(body_version)
+                {
+                    return Ok(McpHttpResponse::JsonStatus(
+                        "400 Bad Request",
+                        mcp::error(
+                            id,
+                            mcp::ERROR_STATELESS_HEADER_MISMATCH,
+                            "Header mismatch: missing required MCP-Protocol-Version header",
+                            None,
+                        ),
+                    ));
+                }
+            }
+        }
+        Ok(Some(_)) => {}
         Err(error) => {
             return Ok(McpHttpResponse::JsonStatus(
                 "400 Bad Request",

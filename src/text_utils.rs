@@ -47,6 +47,8 @@ pub(crate) fn reserved_mcp_http_header_name(value: &str) -> bool {
             | "content-type"
             | "mcp-protocol-version"
             | "mcp-session-id"
+            | "mcp-method"
+            | "mcp-name"
     )
 }
 
