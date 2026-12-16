@@ -134,14 +134,23 @@ test("release artifact builder honors runtimeDirectories even when a broad sourc
 	);
 	try {
 		fs.mkdirSync(path.join(tmp, "scripts", "lib"), { recursive: true });
+		fs.mkdirSync(path.join(tmp, "tools", "release"), { recursive: true });
 		for (const relativePath of [
 			"scripts/build-release-artifacts.mjs",
 			"scripts/lib/atomic-fs.mjs",
 			"scripts/lib/project-metadata.mjs",
+			"scripts/lib/path-boundary.mjs",
 			"scripts/lib/zip-writer.mjs",
+			"scripts/lib/zip-encoder.mjs",
+			"scripts/lib/safe-child-env.mjs",
+			"tools/release/deterministic_zip.py",
 			"scripts/lib/source-archive-policy.mjs",
 			"scripts/lib/repo-files.mjs",
 			"scripts/lib/rust-build-provenance.mjs",
+			"scripts/lib/release-manifest.mjs",
+			"scripts/lib/release-profile.mjs",
+			"scripts/lib/release-source.mjs",
+			"scripts/lib/release-time.mjs",
 		]) {
 			fs.cpSync(
 				path.join(repoRoot, relativePath),
@@ -173,6 +182,8 @@ test("release artifact builder honors runtimeDirectories even when a broad sourc
 			path.join(tmp, "release-manifest.json"),
 			JSON.stringify(
 				{
+					schema: "mcpace.releaseSourceManifest.v3",
+					selection: "manifest-paths",
 					includePaths: [
 						"README.md",
 						"docs/README.md",
@@ -182,7 +193,17 @@ test("release artifact builder honors runtimeDirectories even when a broad sourc
 						"data",
 						"logs",
 					],
+					optionalIncludePaths: [],
+					requiredPaths: [
+						"README.md",
+						"docs/README.md",
+						"reports/summary.md",
+						"Cargo.toml",
+						"package.json",
+					],
 					runtimeDirectories: ["data/runtime", "data/server-state", "logs"],
+					executablePaths: [],
+					outputDirectories: ["out"],
 				},
 				null,
 				2,
@@ -200,6 +221,25 @@ test("release artifact builder honors runtimeDirectories even when a broad sourc
 			windowsHide: true,
 		});
 		assert.equal(gitAdd.status, 0, gitAdd.stderr || gitAdd.stdout);
+		const gitCommit = spawnSync(
+			"git",
+			[
+				"-c",
+				"user.name=MCPace Test",
+				"-c",
+				"user.email=tests@mcpace.invalid",
+				"commit",
+				"--quiet",
+				"-m",
+				"fixture",
+			],
+			{
+				cwd: tmp,
+				encoding: "utf8",
+				windowsHide: true,
+			},
+		);
+		assert.equal(gitCommit.status, 0, gitCommit.stderr || gitCommit.stdout);
 
 		const result = spawnSync(
 			process.execPath,

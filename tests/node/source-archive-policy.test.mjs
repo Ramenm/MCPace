@@ -6,7 +6,17 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { repoRoot } from "../../scripts/lib/project-metadata.mjs";
 import { listZipEntries } from "../../scripts/lib/zip-writer.mjs";
-import { sourceArchivePolicyViolations } from "../../scripts/lib/source-archive-policy.mjs";
+import {
+	ALLOWED_SOURCE_ARCHIVE_DATABASE_PATHS,
+	FORBIDDEN_SOURCE_ARCHIVE_BASENAMES,
+	FORBIDDEN_SOURCE_ARCHIVE_EXTENSIONS,
+	FORBIDDEN_SOURCE_ARCHIVE_PATTERNS,
+	FORBIDDEN_SOURCE_ARCHIVE_PREFIXES,
+	assertSourceArchivePolicy,
+	normalizeArchivePath,
+	sourceArchivePolicyIssue,
+	sourceArchivePolicyViolations,
+} from "../../scripts/lib/source-archive-policy.mjs";
 import { runPython } from "./python-runner.mjs";
 
 function runNode(args, options = {}) {
@@ -198,4 +208,259 @@ test("checked-in source tree has no generated runtime artifacts", () => {
 		parseJson(result.stdout, "source-tree archive check").status,
 		"pass",
 	);
+});
+
+
+test("archive path normalization is canonical across platform spellings", async (t) => {
+	const cases = [
+		[undefined, ""],
+		["", ""],
+		["README.md", "README.md"],
+		["./README.md", "README.md"],
+		[".\\nested\\file.txt", "nested/file.txt"],
+		["///nested//file.txt", "nested/file.txt"],
+		["/./nested///file.txt", "nested/file.txt"],
+		["//././logs//service.log", "logs/service.log"],
+		["root\\nested//file.txt", "root/nested/file.txt"],
+	];
+	for (const [input, expected] of cases) {
+		await t.test(`${JSON.stringify(input)} -> ${expected || "<empty>"}`, () => {
+			assert.equal(normalizeArchivePath(input), expected);
+		});
+	}
+});
+
+test("archive policy rejects ambiguous path syntax before normalization", async (t) => {
+	const cases = [
+		["../logs/service.log", /\. or \.\. segment/],
+		["src/../logs/service.log", /\. or \.\. segment/],
+		["src/./service.log", /\. or \.\. segment/],
+		["src//service.log", /empty path segment/],
+		["./metadata/metadata.sqlite3", /\. or \.\. segment/],
+		["/logs/service.log", /relative/],
+		["C:\\logs\\service.log", /relative/],
+		["logs/\u0000service.log", /control/],
+	];
+	for (const [entry, expected] of cases) {
+		await t.test(`rejects ${JSON.stringify(entry)}`, () => {
+			assert.match(sourceArchivePolicyIssue(entry) || "", expected);
+		});
+	}
+	assert.equal(sourceArchivePolicyIssue("src\\nested\\service.log"), null);
+});
+
+test("local agent and runtime roots are represented by one archive policy", () => {
+	const expected = [".mainhub", ".omc", ".omx", ".playwright-mcp", ".runtime"];
+	for (const prefix of expected) {
+		assert.equal(FORBIDDEN_SOURCE_ARCHIVE_PREFIXES.includes(prefix), true, prefix);
+		assert.notEqual(sourceArchivePolicyIssue(`${prefix}/state.json`), null);
+		assert.equal(sourceArchivePolicyIssue(`${prefix}-safe/state.json`), null);
+	}
+});
+
+test("every forbidden path prefix is enforced without same-prefix false positives", async (t) => {
+	for (const prefix of FORBIDDEN_SOURCE_ARCHIVE_PREFIXES) {
+		const leaf = `${prefix}/fixture.txt`;
+		const forbiddenCases = [
+			prefix,
+			leaf,
+			`mcpace-v-test/${leaf}`,
+			leaf.replaceAll("/", "\\"),
+			`./${leaf}`,
+			leaf.toLocaleUpperCase("en-US"),
+		];
+		for (const entry of forbiddenCases) {
+			await t.test(`rejects ${entry}`, () => {
+				assert.notEqual(sourceArchivePolicyIssue(entry), null);
+			});
+		}
+		await t.test(`allows sibling of ${prefix}`, () => {
+			assert.equal(sourceArchivePolicyIssue(`${prefix}-safe/fixture.txt`), null);
+		});
+	}
+});
+
+test("every forbidden basename is enforced at any archive depth", async (t) => {
+	for (const basename of FORBIDDEN_SOURCE_ARCHIVE_BASENAMES) {
+		for (const entry of [
+			basename,
+			`nested/${basename}`,
+			`mcpace-v-test/nested/${basename}`,
+			`nested\\${basename}`,
+			`nested/${basename.toLocaleUpperCase("en-US")}`,
+		]) {
+			await t.test(`rejects ${entry}`, () => {
+				assert.match(
+					sourceArchivePolicyIssue(entry) || "",
+					/^forbidden generated\/runtime file:/,
+				);
+			});
+		}
+		await t.test(`allows basename suffix for ${basename}`, () => {
+			assert.equal(sourceArchivePolicyIssue(`nested/${basename}.example`), null);
+		});
+	}
+});
+
+test("every forbidden generated extension is enforced with precise boundaries", async (t) => {
+	for (const extension of FORBIDDEN_SOURCE_ARCHIVE_EXTENSIONS) {
+		for (const entry of [
+			`state${extension}`,
+			`nested/state${extension}`,
+			`mcpace-v-test/nested/state${extension}`,
+			`nested\\state${extension}`,
+			`nested/state${extension.toLocaleUpperCase("en-US")}`,
+		]) {
+			await t.test(`rejects ${entry}`, () => {
+				assert.match(
+					sourceArchivePolicyIssue(entry) || "",
+					/^forbidden generated\/runtime extension:/,
+				);
+			});
+		}
+		await t.test(`allows a longer non-database suffix after ${extension}`, () => {
+			assert.equal(sourceArchivePolicyIssue(`nested/state${extension}.json`), null);
+		});
+	}
+});
+
+test("the explicitly shipped metadata database is the only database exception", async (t) => {
+	for (const allowed of ALLOWED_SOURCE_ARCHIVE_DATABASE_PATHS) {
+		for (const entry of [
+			allowed,
+			`mcpace-v-test/${allowed}`,
+			allowed.replaceAll("/", "\\"),
+			allowed.toLocaleUpperCase("en-US"),
+		]) {
+			await t.test(`allows ${entry}`, () => {
+				assert.equal(sourceArchivePolicyIssue(entry), null);
+			});
+		}
+		const siblingDatabase = allowed.replace(
+			"metadata.sqlite3",
+			"copy.sqlite3",
+		);
+		await t.test(`does not over-extend exception to ${siblingDatabase}`, () => {
+			assert.notEqual(sourceArchivePolicyIssue(siblingDatabase), null);
+		});
+		const nested = `nested/${allowed}`;
+		await t.test(`treats ${nested} as a single-root archive path`, () => {
+			assert.equal(sourceArchivePolicyIssue(nested), null);
+		});
+		await t.test(`rejects ${nested} as a source-tree path`, () => {
+			assert.notEqual(
+				sourceArchivePolicyIssue(nested, { allowSingleRoot: false }),
+				null,
+			);
+		});
+	}
+});
+
+test("pattern rules cover generated files while preserving near-neighbor source files", async (t) => {
+	const cases = [
+		["tool-list-cache/browser.json", "tool-list-cache-browser.json"],
+		["catalog/registry-cache.json", "catalog/registry-cache.md"],
+		["catalog/registry-cache-search-a1b2c3.json", "catalog/registry-cache-search-release.json"],
+		["bin/mcpace-serve-local.bin", "bin/mcpace-serve-local.txt"],
+		["service/mcpace-autostart.vbs", "service/mcpace-autostart.md"],
+		["data/project-registry.json", "data/project-registry.schema.json"],
+		["hub/leases.json", "hub/leases.schema.json"],
+		["hub/state.json", "hub/state.schema.json"],
+		["serve/state.json", "serve/state.schema.json"],
+		["eval/sweep.partial.jsonl", "eval/sweep.complete.jsonl"],
+		["pkg/__pycache__/module.cpython-313.pyc", "pkg/cache/module.py"],
+	];
+	for (const [forbidden, allowed] of cases) {
+		await t.test(`rejects ${forbidden}`, () => {
+			assert.notEqual(sourceArchivePolicyIssue(forbidden), null);
+		});
+		await t.test(`allows near-neighbor ${allowed}`, () => {
+			assert.equal(sourceArchivePolicyIssue(allowed), null);
+		});
+	}
+});
+
+test("policy definitions are deterministic, unique, and safe for repeated evaluation", () => {
+	for (const values of [
+		FORBIDDEN_SOURCE_ARCHIVE_PREFIXES,
+		FORBIDDEN_SOURCE_ARCHIVE_BASENAMES,
+		ALLOWED_SOURCE_ARCHIVE_DATABASE_PATHS,
+		FORBIDDEN_SOURCE_ARCHIVE_EXTENSIONS,
+	]) {
+		assert.equal(Object.isFrozen(values), true);
+		assert.equal(new Set(values).size, values.length);
+		assert.deepEqual(
+			values,
+			values.map((value) => normalizeArchivePath(value)),
+		);
+	}
+	for (const pattern of FORBIDDEN_SOURCE_ARCHIVE_PATTERNS) {
+		assert.equal(pattern.global, false, `${pattern} must not retain lastIndex`);
+		assert.equal(pattern.sticky, false, `${pattern} must not retain lastIndex`);
+	}
+	const probe = "catalog/registry-cache.json";
+	assert.equal(sourceArchivePolicyIssue(probe), sourceArchivePolicyIssue(probe));
+});
+
+test("violation reports normalize and sort paths independently of input order", () => {
+	const entries = [
+		"logs\\z.log",
+		"README.md",
+		"./data/runtime/a.sqlite",
+		"catalog//registry-cache.json",
+	];
+	assert.deepEqual(
+		sourceArchivePolicyViolations(entries).map(({ path: entry }) => entry),
+		[
+			"catalog/registry-cache.json",
+			"data/runtime/a.sqlite",
+			"logs/z.log",
+		],
+	);
+});
+
+test("single-root stripping is optional and explicit", () => {
+	const nested = "release-root/logs/runtime.log";
+	assert.notEqual(sourceArchivePolicyIssue(nested), null);
+	assert.equal(
+		sourceArchivePolicyIssue(nested, { allowSingleRoot: false }),
+		null,
+	);
+});
+
+test("policy assertion returns true for clean entries and reports every dirty path", () => {
+	assert.equal(
+		assertSourceArchivePolicy(["README.md", "reports/summary.md"]),
+		true,
+	);
+	assert.throws(
+		() =>
+			assertSourceArchivePolicy([
+				"README.md",
+				"logs/runtime.log",
+				"data/runtime/state.sqlite",
+			]),
+		(error) => {
+			assert.match(error.message, /logs\/runtime\.log/);
+			assert.match(error.message, /data\/runtime\/state\.sqlite/);
+			return true;
+		},
+	);
+});
+
+
+test("Python test probes do not leave bytecode caches in their working directory", () => {
+	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mcpace-python-no-bytecode-"));
+	try {
+		fs.writeFileSync(path.join(tmp, "probe_module.py"), "VALUE = 42\n");
+		const result = runPython(["-c", "import probe_module; assert probe_module.VALUE == 42"], {
+			cwd: tmp,
+			encoding: "utf8",
+			windowsHide: true,
+		});
+		assert.equal(result.status, 0, result.stderr || result.stdout);
+		assert.equal(fs.existsSync(path.join(tmp, "__pycache__")), false);
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
 });

@@ -167,6 +167,29 @@ export function copyRegularFileNoFollowSync(sourcePath, targetPath, options = {}
   return { mode, size: Number(stat.size) };
 }
 
+export function publishFileNoReplaceSync(candidatePath, targetPath) {
+  const candidate = absolutePath(candidatePath);
+  const target = absolutePath(targetPath);
+  if (candidate === target) {
+    throw new Error('candidate and published artifact paths must differ');
+  }
+  const stat = fs.lstatSync(candidate, { bigint: true });
+  if (!isRegularFile(stat)) {
+    throw new Error(`refusing to publish a non-regular candidate file: ${candidate}`);
+  }
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.linkSync(candidate, target);
+  fsyncParentDirectoryBestEffort(target);
+  let candidateRemoved = false;
+  try {
+    fs.rmSync(candidate, { force: true });
+    candidateRemoved = true;
+  } catch {
+    // The published hard link is complete and immutable even if hidden-candidate cleanup fails.
+  }
+  return { target, candidateRemoved };
+}
+
 export function readTextIfFileSync(filePath) {
   try {
     return fs.readFileSync(filePath, 'utf8');

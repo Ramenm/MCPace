@@ -1,0 +1,7 @@
+registries:
+- type: standard
+  ref: v4.155.1 # renovate: depName=aquaproj/aqua-registry
+packages:
+- name: rhysd/actionlint@v1.7.12
+- name: zizmorcore/zizmor@v1.28.0
+- name: gitleaks/gitleaks@v8.30.1

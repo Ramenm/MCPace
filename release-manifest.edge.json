@@ -1,0 +1,39 @@
+{
+  "schema": "mcpace.releaseSourceManifest.v3",
+  "selection": "manifest-paths",
+  "includePaths": [
+    "deploy/README.md",
+    "docs/reverse-proxy.md",
+    "scripts/check-nginx-proxy-contract.mjs",
+    "scripts/generate-reverse-proxy-config.mjs",
+    "scripts/lib/nginx-edge-bundle.mjs",
+    "scripts/lib/nginx-mcpace-renderer.mjs",
+    "scripts/lib/nginx-proof-backend.mjs",
+    "scripts/lib/nginx-proof-client.mjs",
+    "scripts/lib/nginx-proof-pki.mjs",
+    "scripts/lib/nginx-reverse-proxy-proof.mjs",
+    "scripts/lib/reverse-proxy-profile.mjs",
+    "scripts/nginx-reverse-proxy-proof.mjs",
+    "tests/node/nginx-mcpace-renderer.test.mjs",
+    "tests/node/nginx-proof-backend.test.mjs",
+    "tests/node/nginx-reverse-proxy-proof-contract.test.mjs",
+    "tests/node/reverse-proxy-cli.test.mjs",
+    "tests/node/reverse-proxy-profile.test.mjs",
+    "tests/node/reverse-proxy-release-contract.test.mjs"
+  ],
+  "optionalIncludePaths": [],
+  "requiredPaths": [
+    "docs/reverse-proxy.md",
+    "scripts/generate-reverse-proxy-config.mjs"
+  ],
+  "runtimeDirectories": [],
+  "executablePaths": [
+    "scripts/check-nginx-proxy-contract.mjs",
+    "scripts/generate-reverse-proxy-config.mjs",
+    "scripts/nginx-reverse-proxy-proof.mjs"
+  ],
+  "outputDirectories": [
+    ".artifacts",
+    "dist"
+  ]
+}
