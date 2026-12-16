@@ -12,8 +12,23 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 static ATOMIC_WRITE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+pub(crate) fn random_lock_owner_token() -> RuntimePathResult<String> {
+    let mut bytes = [0u8; 24];
+    getrandom::fill(&mut bytes).map_err(|error| RuntimePathError::Entropy {
+        reason: error.to_string(),
+    })?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RuntimePathError {
+    Entropy {
+        reason: String,
+    },
+    ConfigInvalid {
+        path: PathBuf,
+        reason: String,
+    },
     Io {
         operation: &'static str,
         path: PathBuf,
@@ -57,6 +72,12 @@ impl RuntimePathError {
 impl fmt::Display for RuntimePathError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Entropy { reason } => {
+                write!(formatter, "failed to generate secure lock owner token: {reason}")
+            }
+            Self::ConfigInvalid { path, reason } => {
+                write!(formatter, "cannot use corrupt primary MCPace configuration {}: {reason}", path.display())
+            }
             Self::Io { operation, path, reason } => {
                 write!(formatter, "failed to {} {}: {}", operation, path.display(), reason)
             }
@@ -193,12 +214,31 @@ fn write_text_atomic_with_mode(
 
 pub struct ExclusiveFileLockGuard {
     path: PathBuf,
+    owner_token: String,
     _file: fs::File,
 }
 
 impl Drop for ExclusiveFileLockGuard {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        let token_marker = format!("ownerToken={}", self.owner_token);
+        let still_owned = fs::read_to_string(&self.path).ok().is_some_and(|content| {
+            content
+                .split_whitespace()
+                .any(|field| field == token_marker)
+        });
+        if still_owned {
+            if let Err(error) = fs::remove_file(&self.path) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    crate::diagnostics::stderr_line(
+                        &mut std::io::stderr(),
+                        format_args!(
+                            "MCPace: failed to remove owned exclusive lock {}: {error}",
+                            self.path.display()
+                        ),
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -244,19 +284,48 @@ pub fn acquire_exclusive_file_lock(
         }
     };
 
+    let owner_token = match random_lock_owner_token() {
+        Ok(value) => value,
+        Err(error) => {
+            drop(file);
+            let cleanup = fs::remove_file(&lock_path).err();
+            let reason = cleanup
+                .map(|cleanup| format!("{error}; failed to remove partial lock: {cleanup}"))
+                .unwrap_or_else(|| error.to_string());
+            return Err(RuntimePathError::io(
+                "generate lock owner",
+                &lock_path,
+                reason,
+            ));
+        }
+    };
     let now_ms = unix_time_ms();
-    let _ = writeln!(
+    let write_result = writeln!(
         file,
-        "pid={} timeMs={} purpose={} target={}",
+        "pid={} timeMs={} purpose={} target={} ownerToken={}",
         std::process::id(),
         now_ms,
         purpose,
-        target_path.display()
-    );
-    let _ = file.sync_all();
+        target_path.display(),
+        owner_token
+    )
+    .and_then(|()| file.sync_all());
+    if let Err(error) = write_result {
+        drop(file);
+        let cleanup_error = fs::remove_file(&lock_path).err();
+        let reason = cleanup_error
+            .map(|cleanup| format!("{error}; failed to remove partial lock: {cleanup}"))
+            .unwrap_or_else(|| error.to_string());
+        return Err(RuntimePathError::io(
+            "publish exclusive lock",
+            &lock_path,
+            reason,
+        ));
+    }
 
     Ok(ExclusiveFileLockGuard {
         path: lock_path,
+        owner_token,
         _file: file,
     })
 }
@@ -508,10 +577,12 @@ impl ServeEndpoint {
             .unwrap_or_else(|| http_url(&self.host, self.port, &self.mcp_path))
     }
 
+    #[allow(dead_code)]
     pub fn bind_mcp_url(&self) -> String {
         http_url(&self.host, self.port, &self.mcp_path)
     }
 
+    #[allow(dead_code)]
     pub fn health_url(&self) -> String {
         http_url(&self.host, self.port, &self.health_path)
     }
@@ -533,6 +604,7 @@ pub fn default_local_mcp_url() -> String {
     ServeEndpoint::default().mcp_url()
 }
 
+#[allow(dead_code)]
 pub fn default_local_health_url() -> String {
     ServeEndpoint::default().health_url()
 }
@@ -547,10 +619,12 @@ pub fn configured_mcp_url(root_path: &Path) -> String {
     resolve_serve_endpoint(Some(root_path)).mcp_url()
 }
 
+#[allow(dead_code)]
 pub fn configured_bind_mcp_url(root_path: &Path) -> String {
     resolve_serve_endpoint(Some(root_path)).bind_mcp_url()
 }
 
+#[allow(dead_code)]
 pub fn configured_health_url(root_path: &Path) -> String {
     resolve_serve_endpoint(Some(root_path)).health_url()
 }
@@ -577,11 +651,44 @@ pub fn normalize_http_path(value: &str, fallback: &str) -> String {
     }
 }
 
+/// Reject unreadable or malformed primary configuration at any runtime
+/// mutation boundary. Informational endpoint fallbacks are not permission to
+/// launch with guessed host/port or override a broken operator configuration.
+pub(crate) fn verify_primary_config(root_path: &Path) -> RuntimePathResult<()> {
+    let path = root_path.join("mcpace.config.json");
+    if path.exists() {
+        json_helpers::read_json_file(&path).map_err(|error| RuntimePathError::ConfigInvalid {
+            path: path.clone(),
+            reason: error.to_string(),
+        })?;
+    }
+    Ok(())
+}
+
+fn readable_serve_config(root_path: &Path) -> Option<JsonValue> {
+    let path = root_path.join("mcpace.config.json");
+    if !path.exists() {
+        return None;
+    }
+    match json_helpers::read_json_file(&path) {
+        Ok(config) => Some(config),
+        Err(error) => {
+            // This resolver is also used for read-only fallback displays.
+            // Security-sensitive starts must pass verify_primary_config.
+            crate::diagnostics::stderr_line(&mut std::io::stderr(), format_args!(
+                "MCPace: failed to parse {} while deriving informational endpoint; using defaults: {error}",
+                path.display()
+            ));
+            None
+        }
+    }
+}
+
 pub fn resolve_serve_endpoint(root_path: Option<&Path>) -> ServeEndpoint {
     let mut endpoint = ServeEndpoint::default();
 
     if let Some(root_path) = root_path {
-        if let Ok(config) = json_helpers::read_json_file(&root_path.join("mcpace.config.json")) {
+        if let Some(config) = readable_serve_config(root_path) {
             if let Some(value) = string_at(&config, &["serve", "host"]) {
                 endpoint.host = value;
             }
@@ -799,6 +906,7 @@ pub fn ensure_runtime_bin_dir(state_root: &Path) -> RuntimePathResult<PathBuf> {
     ensure_private_dir(&runtime_bin_dir(state_root))
 }
 
+#[allow(dead_code)]
 pub fn serve_runner_path(state_root: &Path) -> PathBuf {
     runtime_bin_dir(state_root).join(if cfg!(windows) {
         "mcpace-serve.exe"

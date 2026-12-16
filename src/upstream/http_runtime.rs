@@ -394,15 +394,13 @@ fn terminate_http_session(
     };
     let cleanup_timeout = timeout.min(Duration::from_secs(2));
     if target.secure {
-        let agent = crate::http_client::bounded_agent(cleanup_timeout);
-        let mut request = agent
-            .delete(&target.url)
-            .header("MCP-Protocol-Version", protocol_version)
-            .header("Mcp-Session-Id", session_id);
-        for (name, value) in headers {
-            request = request.header(name, value);
-        }
-        let _ = request.call();
+        let _ = send_https_session_delete(
+            target,
+            session_id,
+            protocol_version,
+            cleanup_timeout,
+            headers,
+        );
         return;
     }
 
@@ -419,6 +417,27 @@ fn terminate_http_session(
         cleanup_timeout,
         http_probe::DEFAULT_MAX_RESPONSE_BYTES,
     );
+}
+
+// The same validated HTTPS resolver is used by termination as by POST.
+// Keep this a separate result-returning boundary so negative tests can
+// distinguish policy denial from an ignored best-effort cleanup error.
+fn send_https_session_delete(
+    target: &ParsedHttpUrl,
+    session_id: &str,
+    protocol_version: &str,
+    timeout: Duration,
+    headers: &BTreeMap<String, String>,
+) -> Result<(), ureq::Error> {
+    let agent = crate::http_client::bounded_agent(timeout);
+    let mut request = agent
+        .delete(&target.url)
+        .header("MCP-Protocol-Version", protocol_version)
+        .header("Mcp-Session-Id", session_id);
+    for (name, value) in headers {
+        request = request.header(name, value);
+    }
+    request.call().map(|_| ())
 }
 
 fn jsonrpc_request(id: i64, method: &str, params: Option<JsonValue>) -> JsonValue {

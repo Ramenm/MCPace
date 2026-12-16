@@ -50,6 +50,7 @@ struct ProfileCatalog {
 #[derive(Debug, Clone)]
 pub struct RuntimeProfileSelection {
     pub active_profile: String,
+    #[allow(dead_code)]
     pub default_profile: String,
     pub selection_source: String,
     pub server_overrides: BTreeMap<String, bool>,

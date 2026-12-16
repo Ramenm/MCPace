@@ -6,6 +6,61 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
+fn exclusive_file_lock_guard_does_not_remove_new_owner_marker() {
+    let root = std::env::temp_dir().join(format!(
+        "mcpace-exclusive-owner-test-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    let target = root.join("client.json");
+    let guard = super::acquire_exclusive_file_lock(&target, "ownership-test").unwrap();
+    let lock_path = guard.path.clone();
+    let old = std::fs::read_to_string(&lock_path).unwrap();
+    assert!(old.contains(&guard.owner_token));
+    let replaced = old.replace(&guard.owner_token, "new-owner-token");
+    std::fs::write(&lock_path, &replaced).unwrap();
+    drop(guard);
+    assert!(
+        lock_path.is_file(),
+        "old guard must not delete replacement owner"
+    );
+    assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), replaced);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn runtime_start_preflight_rejects_corrupt_primary_configuration() {
+    let root = std::env::temp_dir().join(format!(
+        "mcpace-primary-config-preflight-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    assert!(super::verify_primary_config(&root).is_ok());
+    std::fs::write(root.join("mcpace.config.json"), "{ broken").unwrap();
+    let error = super::verify_primary_config(&root).unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("corrupt primary MCPace configuration"));
+    let informational = super::resolve_serve_endpoint(Some(&root));
+    assert_eq!(informational.port, super::DEFAULT_LOCAL_MCP_PORT);
+    std::fs::write(
+        root.join("mcpace.config.json"),
+        r#"{"serve":{"port":39022}}"#,
+    )
+    .unwrap();
+    assert!(super::verify_primary_config(&root).is_ok());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn private_runtime_directory_creation_is_idempotent_under_concurrency() {
     let root = std::env::temp_dir().join(format!(
         "mcpace-runtimepaths-race-{}-{}",

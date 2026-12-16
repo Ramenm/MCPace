@@ -96,6 +96,7 @@ pub struct ProjectedToolSet {
     pub truncated: bool,
     pub projection_enabled: bool,
     pub reason: String,
+    #[allow(dead_code)]
     pub catalog: JsonValue,
 }
 impl ToolSurfaceOptions {

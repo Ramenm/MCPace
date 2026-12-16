@@ -87,3 +87,24 @@ fn stdio_request_id_replay_window_is_count_and_byte_bounded() {
         Err(RequestIdReplayError::Full)
     );
 }
+
+#[test]
+fn caller_supplied_upstream_risk_grants_are_rejected() {
+    for arguments in [
+        crate::json::parse_str(r#"{"allowArguments":["allowSystemControl"]}"#).unwrap(),
+        crate::json::parse_str(r#"{"allowUnknownTool":true}"#).unwrap(),
+    ] {
+        let error = super::allow_arguments(&arguments).expect_err("model cannot authorize itself");
+        assert!(super::tool_error_text(&error).contains("not authorization"));
+    }
+    let risk_grant =
+        crate::json::parse_str(r#"{"allowToolRiskClasses":["desktop-control"]}"#).unwrap();
+    let error = super::allowed_tool_risk_classes_argument(&risk_grant)
+        .expect_err("model cannot authorize its risk class");
+    assert!(super::tool_error_text(&error).contains("not authorization"));
+    let empty = super::mcp::empty_object();
+    assert!(matches!(super::allow_arguments(&empty), Ok(values) if values.is_empty()));
+    assert!(
+        matches!(super::allowed_tool_risk_classes_argument(&empty), Ok(values) if values.is_empty())
+    );
+}

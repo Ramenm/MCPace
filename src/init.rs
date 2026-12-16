@@ -307,7 +307,8 @@ fn initialize_layout(root_path: &Path) -> InitResult<InitReport> {
         hub_dir: hub_dir.display().to_string(),
         project_registry_path: project_registry_path.display().to_string(),
         lease_store_path: lease_store_path.display().to_string(),
-        config_version: doctor::read_config_version(root_path),
+        config_version: doctor::read_config_version(root_path)
+            .map_err(|error| InitError::Upstream(error.to_string()))?,
         active_profile: runtime_profile.active_profile,
         profile_selection_source: runtime_profile.selection_source,
         ready_for_read_only_ops: readiness.ready_for_read_only_ops,

@@ -1,7 +1,13 @@
 use std::fmt;
 use std::time::Duration;
 use ureq::tls::{RootCerts, TlsConfig};
+use ureq::unversioned::transport::DefaultConnector;
 use ureq::Agent;
+
+mod outbound;
+pub(crate) use outbound::validate_answers as validate_outbound_addresses;
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum HttpClientError {
@@ -27,8 +33,12 @@ impl fmt::Display for HttpClientError {
 impl std::error::Error for HttpClientError {}
 
 pub(crate) fn bounded_agent(timeout: Duration) -> Agent {
-    Agent::config_builder()
+    let config = Agent::config_builder()
         .timeout_global(Some(timeout))
+        // Honor only direct, policy-checked connections. A proxy discovered in
+        // HTTP(S)_PROXY would bypass the socket-address validation below.
+        .proxy(None)
+        .https_only(true)
         // MCP requests can carry credentials. Never forward them through an
         // endpoint-controlled redirect; callers should configure the final URL.
         .max_redirects(0)
@@ -40,8 +50,12 @@ pub(crate) fn bounded_agent(timeout: Duration) -> Agent {
                 .root_certs(RootCerts::PlatformVerifier)
                 .build(),
         )
-        .build()
-        .new_agent()
+        .build();
+    Agent::with_parts(
+        config,
+        DefaultConnector::default(),
+        outbound::PolicyResolver,
+    )
 }
 
 pub(crate) fn bounded_get_text(

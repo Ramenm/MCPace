@@ -378,6 +378,7 @@ impl ClientTargetRecord {
             .any(|value| normalize_transport(value) == normalized)
     }
 
+    #[allow(dead_code)]
     pub fn has_feature(&self, feature: &str) -> bool {
         let normalized = normalize(feature);
         self.documented_features
@@ -782,6 +783,7 @@ pub fn client_install_support_summary() -> String {
     join_human_list(&values)
 }
 
+#[allow(dead_code)]
 impl ClientTarget {
     pub fn supports_ingress(&self, ingress: &str) -> bool {
         let normalized = normalize_transport(ingress);
@@ -826,7 +828,7 @@ impl ClientTarget {
             .or_else(|| self.config_paths.first().copied())
     }
 
-    pub fn to_json_value(&self) -> JsonValue {
+    pub fn to_json_value(self) -> JsonValue {
         JsonValue::object([
             ("id", JsonValue::string(self.id)),
             ("familyId", JsonValue::string(self.family_id)),
@@ -904,7 +906,7 @@ impl ClientTarget {
 }
 
 impl ClientInstallSupport {
-    pub fn to_json_value(&self) -> JsonValue {
+    pub fn to_json_value(self) -> JsonValue {
         JsonValue::object([
             ("kind", JsonValue::string(self.kind.as_str())),
             ("preferredScope", JsonValue::string(self.preferred_scope)),
@@ -934,7 +936,7 @@ impl ClientInstallKind {
 }
 
 impl JsonMcpServerShape {
-    pub fn to_json_value(&self) -> JsonValue {
+    pub fn to_json_value(self) -> JsonValue {
         JsonValue::object([
             (
                 "serversObjectKey",

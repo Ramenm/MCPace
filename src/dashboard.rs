@@ -267,11 +267,13 @@ struct DashboardConfig {
 }
 
 #[derive(Clone, Copy)]
+#[allow(dead_code)]
 enum ServeSurface {
     Dashboard,
     UnifiedServe,
 }
 
+#[allow(dead_code)]
 pub fn run(
     args: &[String],
     default_root: Option<PathBuf>,
@@ -321,6 +323,12 @@ fn run_internal(
         return 1;
     };
 
+    if matches!(surface, ServeSurface::UnifiedServe) {
+        if let Err(error) = runtimepaths::verify_primary_config(&root_path) {
+            stderr_diagnostics::stderr_line(stderr, format_args!("{}", error));
+            return 1;
+        }
+    }
     let endpoint = if matches!(surface, ServeSurface::UnifiedServe) {
         runtimepaths::resolve_serve_endpoint(Some(&root_path))
     } else {
@@ -2336,8 +2344,14 @@ fn write_server_discover_action(
         Ok(value) => value,
         Err(error) => return write_bad_action_request(stream, &error),
     };
+    // An HTTP caller may request discovery, but it cannot grant its own
+    // permission to install an unreviewed package. Explicit risk acceptance
+    // remains an operator action performed outside the MCP/tool surface.
     if allow_review || allow_review_install {
-        args.push("--allow-review".to_string());
+        return write_bad_action_request(
+            stream,
+            "unreviewed MCP server installation requires an explicit local operator CLI action; allowReview and allowReviewInstall are not HTTP authorizations",
+        );
     }
     match action_bool(&body, "refresh") {
         Ok(true) => args.push("--refresh".to_string()),
@@ -2698,7 +2712,8 @@ fn action_positive_usize(body: &JsonValue, key: &str) -> Result<Option<usize>, S
         return Ok(None);
     };
     let parsed = match value {
-        JsonValue::Number(raw) | JsonValue::String(raw) => raw.trim().parse::<usize>().ok(),
+        JsonValue::Number(raw) => raw.as_u128().and_then(|value| usize::try_from(value).ok()),
+        JsonValue::String(raw) => raw.trim().parse::<usize>().ok(),
         _ => None,
     };
     match parsed {

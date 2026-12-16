@@ -4,7 +4,7 @@ mod render;
 use crate::diagnostics;
 
 use self::args::{parse_cli, write_help};
-pub use self::model::{collect_readiness, ReadinessError, ReadinessReport};
+pub use self::model::{collect_readiness, ReadinessError};
 use self::render::{run_grouped_doctor, run_readiness};
 use std::io::Write;
 use std::path::PathBuf;

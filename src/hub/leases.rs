@@ -188,11 +188,31 @@ pub(crate) enum RuntimeLeaseAcquireResult {
 
 struct LeaseStoreGuard {
     path: PathBuf,
+    owner_token: String,
 }
 
 impl Drop for LeaseStoreGuard {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        let still_owned = fs::read_to_string(&self.path)
+            .ok()
+            .and_then(|raw| parse_str(&raw).ok())
+            .and_then(|json| {
+                json_helpers::string_at_path(&json, &["ownerToken"]).map(str::to_string)
+            })
+            .is_some_and(|owner| owner == self.owner_token);
+        if still_owned {
+            if let Err(error) = fs::remove_file(&self.path) {
+                if error.kind() != ErrorKind::NotFound {
+                    crate::diagnostics::stderr_line(
+                        &mut std::io::stderr(),
+                        format_args!(
+                            "MCPace: failed to remove owned lease store lock {}: {error}",
+                            self.path.display()
+                        ),
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -717,9 +737,11 @@ fn retryable_windows_lock_contention(error: &std::io::Error) -> bool {
 fn acquire_lease_store_lock(state_root: &Path) -> Result<LeaseStoreGuard, String> {
     runtimepaths::ensure_hub_dir(state_root)?;
     let lock_path = runtimepaths::hub_lease_lock_path(state_root);
+    let owner_token = runtimepaths::random_lock_owner_token()?;
     let payload = JsonValue::object([
         ("pid", JsonValue::number(std::process::id())),
         ("createdAtMs", JsonValue::number(runtime::now_ms())),
+        ("ownerToken", JsonValue::string(owner_token.clone())),
     ])
     .to_pretty_string();
 
@@ -731,10 +753,25 @@ fn acquire_lease_store_lock(state_root: &Path) -> Result<LeaseStoreGuard, String
             .open(&lock_path)
         {
             Ok(mut file) => {
-                file.write_all(payload.as_bytes()).map_err(|error| {
-                    format!("failed to write {}: {}", lock_path.display(), error)
-                })?;
-                return Ok(LeaseStoreGuard { path: lock_path });
+                let write_result = file
+                    .write_all(payload.as_bytes())
+                    .and_then(|()| file.sync_all());
+                drop(file);
+                if let Err(error) = write_result {
+                    let cleanup = fs::remove_file(&lock_path);
+                    return Err(format!(
+                        "failed to write {}: {error}{}",
+                        lock_path.display(),
+                        cleanup
+                            .err()
+                            .map(|error| format!("; failed to clean partial lock: {error}"))
+                            .unwrap_or_default()
+                    ));
+                }
+                return Ok(LeaseStoreGuard {
+                    path: lock_path,
+                    owner_token,
+                });
             }
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                 final_retryable_error = None;
@@ -785,14 +822,28 @@ fn remove_stale_lease_store_lock(lock_path: &Path) -> Result<bool, String> {
             ))
         }
     };
-    let created_at_ms = parse_str(&raw)
-        .ok()
-        .and_then(|value| number_u128_at(&value, &["createdAtMs"]));
+    let parsed = parse_str(&raw).ok();
+    let created_at_ms = parsed
+        .as_ref()
+        .and_then(|value| number_u128_at(value, &["createdAtMs"]));
     let Some(created_at_ms) = created_at_ms else {
         return Ok(false);
     };
     if runtime::now_ms().saturating_sub(created_at_ms) <= LEASE_LOCK_STALE_MS {
         return Ok(false);
+    }
+    // A slow but still-live lease worker must never be timed out simply
+    // because a filesystem timestamp has aged. If process status cannot be
+    // verified, refuse takeover rather than risk two concurrent writers.
+    let pid = parsed
+        .as_ref()
+        .and_then(|value| number_u128_at(value, &["pid"]))
+        .and_then(|value| u32::try_from(value).ok());
+    if let Some(pid) = pid {
+        match crate::process_identity::capture(pid) {
+            Ok(None) => {}
+            Ok(Some(_)) | Err(_) => return Ok(false),
+        }
     }
     match fs::remove_file(lock_path) {
         Ok(()) => Ok(true),
@@ -1224,7 +1275,7 @@ fn route_capacity_key(route: &PlannedRoute) -> String {
 
 fn number_u128_at(value: &JsonValue, path: &[&str]) -> Option<u128> {
     json_helpers::value_at_path(value, path).and_then(|value| match value {
-        JsonValue::Number(text) => text.parse::<u128>().ok(),
+        JsonValue::Number(number) => number.as_u128(),
         _ => None,
     })
 }
@@ -1258,7 +1309,7 @@ fn strings_at(value: &JsonValue, path: &[&str]) -> Vec<String> {
 
 fn expires_at_ms(value: &JsonValue) -> Option<u128> {
     json_helpers::value_at_path(value, &["expiresAtMs"]).and_then(|value| match value {
-        JsonValue::Number(text) => text.parse::<u128>().ok(),
+        JsonValue::Number(number) => number.as_u128(),
         _ => None,
     })
 }

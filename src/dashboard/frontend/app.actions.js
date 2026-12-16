@@ -301,7 +301,6 @@ async function submitServerDiscovery(event) {
 	};
 	if (query) payload.query = query;
 	if (els.serverDiscoverRefresh?.checked) payload.refresh = true;
-	if (els.serverDiscoverReview?.checked) payload.allowReviewInstall = true;
 	if (mode === "install") payload.autoInstall = true;
 	const button = els.serverDiscoverButton;
 	const original = button?.textContent || "Find candidates";

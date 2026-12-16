@@ -21,6 +21,7 @@ mod lease_runtime;
 mod policy_audit;
 mod policy_suggestions;
 mod process_config;
+#[allow(dead_code)]
 mod projection;
 mod server_config;
 mod session_pool;
@@ -32,15 +33,12 @@ pub use self::inventory::{
     audit_tool_policies, catalog_tools, configured_inventory, probe_servers, suggest_tool_policies,
     surface_manifest,
 };
+#[cfg(test)]
+pub use self::lease_runtime::{call_tool, call_tools};
 pub use self::lease_runtime::{
-    call_tool, call_tool_with_context, call_tool_with_pooled_context, call_tools,
-    call_tools_with_context, call_tools_with_pooled_context, callable_server_names,
+    call_tool_with_pooled_context, call_tools_with_pooled_context, callable_server_names,
     collect_allow_arguments, collect_allowed_tool_risk_classes, list_tools, request_once,
     tool_policy_info,
-};
-pub use self::projection::{
-    decode_projected_tool_name, encode_projected_tool_name, projected_tool_catalog,
-    UpstreamProjectionSafety,
 };
 pub use self::session_pool::UpstreamSessionPool;
 

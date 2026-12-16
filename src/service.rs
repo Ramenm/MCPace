@@ -131,6 +131,10 @@ pub fn run(
         return 1;
     };
     let root_path = runtimepaths::canonicalize_or_original(&root_path);
+    if let Err(error) = runtimepaths::verify_primary_config(&root_path) {
+        diagnostics::stderr_line(stderr, format_args!("{}", error));
+        return 1;
+    }
     let configured_endpoint = runtimepaths::resolve_serve_endpoint(Some(&root_path));
     let host = parsed.host.as_deref().unwrap_or(&configured_endpoint.host);
     let port = parsed.port.unwrap_or(configured_endpoint.port);

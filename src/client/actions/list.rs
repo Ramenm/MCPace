@@ -19,8 +19,22 @@ pub(in crate::client) fn run_list(
     stderr: &mut dyn Write,
 ) -> i32 {
     let root_path = parsed.root_override.clone().or(default_root);
-    let config_version = root_path.as_deref().and_then(doctor::read_config_version);
-    let configured_client_key_name = root_path.as_deref().and_then(read_client_key_name);
+    let config_version = match root_path.as_deref().map(doctor::read_config_version) {
+        Some(Ok(value)) => value,
+        Some(Err(error)) => {
+            diagnostics::stderr_line(stderr, format_args!("{}", error));
+            return 1;
+        }
+        None => None,
+    };
+    let configured_client_key_name = match root_path.as_deref().map(read_client_key_name) {
+        Some(Ok(value)) => value,
+        Some(Err(error)) => {
+            diagnostics::stderr_line(stderr, format_args!("{}", error));
+            return 1;
+        }
+        None => None,
+    };
     let registry = match client_catalog::load_registry(root_path.as_deref()) {
         Ok(value) => value,
         Err(error) => {

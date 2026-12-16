@@ -394,6 +394,10 @@ fn run_managed_foreground(
     };
 
     let canonical_root = runtimepaths::canonicalize_or_original(&root_path);
+    if let Err(error) = runtimepaths::verify_primary_config(&canonical_root) {
+        diagnostics::stderr_line(stderr, format_args!("{}", error));
+        return 1;
+    }
     let endpoint = runtimepaths::resolve_serve_endpoint(Some(&canonical_root));
     let host = parsed.host.clone().unwrap_or_else(|| endpoint.host.clone());
     let port = parsed.port.unwrap_or(endpoint.port);
@@ -447,8 +451,14 @@ fn run_managed_foreground(
         }
         if !existing_healthy {
             remove_managed_serve_runner_copy(&state_root, &existing_state);
-            let _ = fs::remove_file(&state_path);
-            crate::restart_guard::clear(&restart_guard_path);
+            if let Err(error) = clear_optional_serve_file(&state_path) {
+                diagnostics::stderr_line(stderr, format_args!("{}", error));
+                return 1;
+            }
+            if let Err(error) = crate::restart_guard::clear(&restart_guard_path) {
+                diagnostics::stderr_line(stderr, format_args!("{}", error));
+                return 1;
+            }
         }
     }
 
@@ -497,16 +507,24 @@ fn run_managed_foreground(
         diagnostics::stderr_line(stderr, format_args!("{}", error));
         return 1;
     }
-    let _ = fs::remove_file(serve_stop_request_path(&state_root));
+    if let Err(error) = clear_optional_serve_file(&serve_stop_request_path(&state_root)) {
+        diagnostics::stderr_line(stderr, format_args!("{}", error));
+        return 1;
+    }
     if let Err(error) = start_stop_watcher(state_root.clone(), stop_token) {
-        let _ = fs::remove_file(&state_path);
+        if let Err(cleanup_error) = remove_state_if_current_pid(&state_path, std::process::id()) {
+            diagnostics::stderr_line(stderr, format_args!("{}", cleanup_error));
+        }
         diagnostics::stderr_line(stderr, format_args!("{}", error));
         return 1;
     }
     drop(start_lock);
 
     let exit_code = dashboard::run_serve(&parsed.passthrough, Some(canonical_root), stdout, stderr);
-    remove_state_if_current_pid(&state_path, std::process::id());
+    if let Err(error) = remove_state_if_current_pid(&state_path, std::process::id()) {
+        diagnostics::stderr_line(stderr, format_args!("{}", error));
+        return 1;
+    }
     exit_code
 }
 
@@ -559,7 +577,14 @@ fn run_start_impl(
 
     let canonical_root = runtimepaths::canonicalize_or_original(&root_path);
     if clear_stop_request {
-        clear_agent_supervisor_stop_request(&canonical_root);
+        if let Err(error) = clear_agent_supervisor_stop_request(&canonical_root) {
+            diagnostics::stderr_line(stderr, format_args!("{}", error));
+            return 1;
+        }
+    }
+    if let Err(error) = runtimepaths::verify_primary_config(&canonical_root) {
+        diagnostics::stderr_line(stderr, format_args!("{}", error));
+        return 1;
     }
     let endpoint = runtimepaths::resolve_serve_endpoint(Some(&canonical_root));
     let host = parsed.host.unwrap_or_else(|| endpoint.host.clone());
@@ -621,8 +646,14 @@ fn run_start_impl(
             }
         } else {
             remove_managed_serve_runner_copy(&state_root, &existing_state);
-            let _ = fs::remove_file(&state_path);
-            crate::restart_guard::clear(&restart_guard_path);
+            if let Err(error) = clear_optional_serve_file(&state_path) {
+                diagnostics::stderr_line(stderr, format_args!("{}", error));
+                return 1;
+            }
+            if let Err(error) = crate::restart_guard::clear(&restart_guard_path) {
+                diagnostics::stderr_line(stderr, format_args!("{}", error));
+                return 1;
+            }
         }
     }
 
@@ -761,7 +792,9 @@ fn run_start_impl(
         if let Some(token) = state.stop_token.as_deref() {
             let _ = request_cooperative_serve_stop(&state_root, &state, token);
         }
-        let _ = fs::remove_file(&state_path);
+        if let Err(cleanup_error) = remove_state_if_current_pid(&state_path, state.pid) {
+            diagnostics::stderr_line(stderr, format_args!("{}", cleanup_error));
+        }
         remove_managed_serve_runner_copy(&state_root, &state);
         diagnostics::stderr_line(
             stderr,
@@ -802,7 +835,10 @@ fn run_stop(
     }
     if let Err(error) = stop_existing_serve(&canonical_root) {
         let _ = wait_for_agent_supervisor_stop(&canonical_root);
-        clear_agent_supervisor_stop_request(&canonical_root);
+        if let Err(error) = clear_agent_supervisor_stop_request(&canonical_root) {
+            diagnostics::stderr_line(stderr, format_args!("{}", error));
+            return 1;
+        }
         diagnostics::stderr_line(stderr, format_args!("{}", error));
         return 1;
     }
@@ -810,7 +846,10 @@ fn run_stop(
         diagnostics::stderr_line(stderr, format_args!("{}", error));
         return 1;
     }
-    clear_agent_supervisor_stop_request(&canonical_root);
+    if let Err(error) = clear_agent_supervisor_stop_request(&canonical_root) {
+        diagnostics::stderr_line(stderr, format_args!("{}", error));
+        return 1;
+    }
 
     let status = match collect_status(&canonical_root, None, None) {
         Ok(value) => value,
@@ -837,6 +876,10 @@ fn run_restart(
         return 1;
     };
     let canonical_root = runtimepaths::canonicalize_or_original(&root_path);
+    if let Err(error) = runtimepaths::verify_primary_config(&canonical_root) {
+        diagnostics::stderr_line(stderr, format_args!("{}", error));
+        return 1;
+    }
     let endpoint = runtimepaths::resolve_serve_endpoint(Some(&canonical_root));
     let requested_host = parsed.host.as_deref().unwrap_or(&endpoint.host);
     let requested_port = parsed.port.unwrap_or(endpoint.port);
@@ -860,7 +903,10 @@ fn run_restart(
     }
     if let Err(error) = stop_existing_serve(&canonical_root) {
         let _ = wait_for_agent_supervisor_stop(&canonical_root);
-        clear_agent_supervisor_stop_request(&canonical_root);
+        if let Err(error) = clear_agent_supervisor_stop_request(&canonical_root) {
+            diagnostics::stderr_line(stderr, format_args!("{}", error));
+            return 1;
+        }
         diagnostics::stderr_line(stderr, format_args!("{}", error));
         return 1;
     }
@@ -869,7 +915,10 @@ fn run_restart(
         return 1;
     }
     if restart_with_supervisor {
-        clear_agent_supervisor_stop_request(&canonical_root);
+        if let Err(error) = clear_agent_supervisor_stop_request(&canonical_root) {
+            diagnostics::stderr_line(stderr, format_args!("{}", error));
+            return 1;
+        }
         if let Err(error) = start_agent_supervisor(&canonical_root) {
             diagnostics::stderr_line(stderr, format_args!("{}", error));
             return 1;
@@ -898,7 +947,10 @@ fn run_restart(
         return write_status_response(&status, parsed.json_output, stdout);
     }
     let exit_code = run_start_after_supervisor_stop(parsed, default_root, stdout, stderr);
-    clear_agent_supervisor_stop_request(&canonical_root);
+    if let Err(error) = clear_agent_supervisor_stop_request(&canonical_root) {
+        diagnostics::stderr_line(stderr, format_args!("{}", error));
+        return 1;
+    }
     exit_code
 }
 
@@ -1185,12 +1237,22 @@ fn wait_for_agent_supervisor_stop(_root: &Path) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn clear_agent_supervisor_stop_request(root: &Path) {
-    let _ = fs::remove_file(agent_supervisor_stop_request_path(root));
+fn clear_agent_supervisor_stop_request(root: &Path) -> Result<(), String> {
+    let path = agent_supervisor_stop_request_path(root);
+    match fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!(
+            "failed to clear MCPace Agent supervisor stop request '{}': {error}",
+            path.display()
+        )),
+    }
 }
 
 #[cfg(not(windows))]
-fn clear_agent_supervisor_stop_request(_root: &Path) {}
+fn clear_agent_supervisor_stop_request(_root: &Path) -> Result<(), String> {
+    Ok(())
+}
 
 pub(crate) fn managed_runtime_is_live(canonical_root: &Path) -> Result<bool, String> {
     let state_root = runtimepaths::resolve_state_root(canonical_root);
@@ -1264,8 +1326,9 @@ fn stop_existing_serve_locked(canonical_root: &Path) -> Result<(), String> {
         }
     }
     cleanup_stale_serve_runner_copies(&state_root, existing.as_ref());
-    crate::restart_guard::clear(&runtimepaths::serve_restart_guard_path(&state_root));
-    let _ = fs::remove_file(&state_path);
+    crate::restart_guard::clear(&runtimepaths::serve_restart_guard_path(&state_root))
+        .map_err(String::from)?;
+    clear_optional_serve_file(&state_path)?;
     Ok(())
 }
 
@@ -1446,6 +1509,7 @@ fn collect_status(
     host_override: Option<String>,
     port_override: Option<u16>,
 ) -> Result<ServeStatus, String> {
+    runtimepaths::verify_primary_config(root_path)?;
     let endpoint = runtimepaths::resolve_serve_endpoint(Some(root_path));
     let state_root = runtimepaths::resolve_state_root(root_path);
     let state_path = runtimepaths::serve_state_path(&state_root);
@@ -1684,7 +1748,17 @@ impl Drop for ServeStartLockGuard {
                     pid == self.owner_pid && identity.as_deref() == Some(&self.process_identity)
                 });
         if owns_lock {
-            let _ = fs::remove_file(&self.path);
+            if let Err(error) = fs::remove_file(&self.path) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    crate::diagnostics::stderr_line(
+                        &mut std::io::stderr(),
+                        format_args!(
+                            "MCPace: failed to remove owned serve start lock {}: {error}",
+                            self.path.display()
+                        ),
+                    );
+                }
+            }
         }
     }
 }
@@ -1711,15 +1785,21 @@ fn acquire_serve_start_lock(state_root: &Path) -> Result<ServeStartLockGuard, St
             .open(&lock_path)
         {
             Ok(mut file) => {
-                if let Err(error) = file.write_all(payload.as_bytes()) {
-                    let _ = fs::remove_file(&lock_path);
+                let write_result = file
+                    .write_all(payload.as_bytes())
+                    .and_then(|()| file.sync_all());
+                drop(file);
+                if let Err(error) = write_result {
+                    let cleanup = fs::remove_file(&lock_path);
                     return Err(format!(
-                        "failed to write serve start lock '{}': {}",
+                        "failed to publish serve start lock '{}': {error}{}",
                         lock_path.display(),
-                        error
+                        cleanup
+                            .err()
+                            .map(|cleanup| format!("; failed to remove partial lock: {cleanup}"))
+                            .unwrap_or_default()
                     ));
                 }
-                let _ = file.sync_all();
                 return Ok(ServeStartLockGuard {
                     path: lock_path,
                     owner_pid,
@@ -1909,14 +1989,31 @@ fn write_state(path: &Path, state: &ServeState) -> Result<(), String> {
     Ok(runtimepaths::write_text_atomic(path, &payload)?)
 }
 
-fn remove_state_if_current_pid(path: &Path, pid: u32) {
-    let should_remove = match read_state(path) {
-        Ok(state) => state.pid == pid,
-        Err(_) => false,
-    };
-    if should_remove {
-        let _ = fs::remove_file(path);
+fn clear_optional_serve_file(path: &Path) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!(
+            "failed to remove serve lifecycle file {}: {error}",
+            path.display()
+        )),
     }
+}
+
+fn remove_state_if_current_pid(path: &Path, pid: u32) -> Result<(), String> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let state = read_state(path)?;
+    if state.pid == pid {
+        fs::remove_file(path).map_err(|error| {
+            format!(
+                "failed to remove owned serve state {}: {error}",
+                path.display()
+            )
+        })?;
+    }
+    Ok(())
 }
 
 fn read_state(path: &Path) -> Result<ServeState, String> {

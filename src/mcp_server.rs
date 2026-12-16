@@ -1260,13 +1260,27 @@ fn bool_argument(arguments: &JsonValue, key: &str) -> Result<Option<bool>, ToolC
 }
 
 fn allow_arguments(arguments: &JsonValue) -> Result<BTreeSet<String>, ToolCallError> {
-    upstream::collect_allow_arguments(arguments).map_err(ToolCallError::InvalidParams)
+    let supplied =
+        upstream::collect_allow_arguments(arguments).map_err(ToolCallError::InvalidParams)?;
+    if !supplied.is_empty() {
+        return Err(ToolCallError::InvalidParams(
+            "caller-supplied allow* flags are not authorization; request approval from the local operator".to_string(),
+        ));
+    }
+    Ok(supplied)
 }
 
 fn allowed_tool_risk_classes_argument(
     arguments: &JsonValue,
 ) -> Result<BTreeSet<String>, ToolCallError> {
-    upstream::collect_allowed_tool_risk_classes(arguments).map_err(ToolCallError::InvalidParams)
+    let supplied = upstream::collect_allowed_tool_risk_classes(arguments)
+        .map_err(ToolCallError::InvalidParams)?;
+    if !supplied.is_empty() {
+        return Err(ToolCallError::InvalidParams(
+            "caller-supplied allowToolRiskClasses are not authorization; request approval from the local operator".to_string(),
+        ));
+    }
+    Ok(supplied)
 }
 
 fn timeout_argument(arguments: &JsonValue, key: &str) -> Result<Option<u64>, ToolCallError> {

@@ -1,23 +1,20 @@
 use crate::json::JsonValue;
 use crate::json_helpers;
 use std::collections::BTreeMap;
-use std::fmt;
+use thiserror::Error;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Error)]
 pub enum ToolResultError {
-    InvalidArgument {
-        field: &'static str,
-        reason: String,
-    },
+    #[error("{reason}")]
+    InvalidArgument { field: &'static str, reason: String },
+    #[error("unsupported {field} '{value}'; use {expected}")]
     UnsupportedMode {
         field: &'static str,
         value: String,
         expected: &'static str,
     },
-    UnknownPlugin {
-        plugin: String,
-        supported: String,
-    },
+    #[error("unknown tokenReducerPlugins entry '{plugin}'; supported built-ins are {supported}")]
+    UnknownPlugin { plugin: String, supported: String },
 }
 
 pub type ToolResultResult<T> = std::result::Result<T, ToolResultError>;
@@ -53,30 +50,6 @@ impl ToolResultError {
         self.to_string().contains(needle)
     }
 }
-
-impl fmt::Display for ToolResultError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidArgument { reason, .. } => formatter.write_str(reason),
-            Self::UnsupportedMode {
-                field,
-                value,
-                expected,
-            } => write!(
-                formatter,
-                "unsupported {} '{}'; use {}",
-                field, value, expected
-            ),
-            Self::UnknownPlugin { plugin, supported } => write!(
-                formatter,
-                "unknown tokenReducerPlugins entry '{}'; supported built-ins are {}",
-                plugin, supported
-            ),
-        }
-    }
-}
-
-impl std::error::Error for ToolResultError {}
 
 impl From<ToolResultError> for String {
     fn from(error: ToolResultError) -> Self {
@@ -464,7 +437,7 @@ fn short_json(value: &JsonValue) -> String {
     match value {
         JsonValue::String(text) => truncate(text, 160),
         JsonValue::Bool(value) => value.to_string(),
-        JsonValue::Number(value) => value.clone(),
+        JsonValue::Number(value) => value.to_string(),
         JsonValue::Null => "null".to_string(),
         JsonValue::Array(items) => format!("[{} items]", items.len()),
         JsonValue::Object(object) => format!("{{{} keys}}", object.len()),

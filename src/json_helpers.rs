@@ -1,18 +1,17 @@
 use crate::json::{JsonParseError, JsonValue};
 use std::collections::BTreeMap;
-use std::fmt;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use thiserror::Error;
 
 const MAX_JSON_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum JsonFileError {
-    Read {
-        path: PathBuf,
-        source: String,
-    },
+    #[error("failed to read {path}: {detail}")]
+    Read { path: PathBuf, detail: String },
+    #[error("failed to parse {path}: {source}")]
     Parse {
         path: PathBuf,
         source: JsonParseError,
@@ -26,21 +25,6 @@ impl JsonFileError {
     }
 }
 
-impl fmt::Display for JsonFileError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            JsonFileError::Read { path, source } => {
-                write!(formatter, "failed to read {}: {}", path.display(), source)
-            }
-            JsonFileError::Parse { path, source } => {
-                write!(formatter, "failed to parse {}: {}", path.display(), source)
-            }
-        }
-    }
-}
-
-impl std::error::Error for JsonFileError {}
-
 impl From<JsonFileError> for String {
     fn from(error: JsonFileError) -> Self {
         error.to_string()
@@ -48,9 +32,9 @@ impl From<JsonFileError> for String {
 }
 
 pub fn read_json_file(path: &Path) -> Result<JsonValue, JsonFileError> {
-    let read_error = |source: String| JsonFileError::Read {
+    let read_error = |detail: String| JsonFileError::Read {
         path: path.to_path_buf(),
-        source,
+        detail,
     };
     let file = File::open(path).map_err(|error| read_error(error.to_string()))?;
     let mut raw = String::new();

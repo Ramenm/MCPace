@@ -163,7 +163,9 @@ fn run_windows() -> i32 {
     };
     let stop_marker = root.as_deref().map(agent_supervisor_stop_path);
     if stop_requested(stop_marker.as_deref()) {
-        acknowledge_stop_request(stop_marker.as_deref());
+        if !acknowledge_stop_request(stop_marker.as_deref(), &log_dir) {
+            return 1;
+        }
         let _ = write_launcher_log(
             &log_dir,
             "MCPace Agent stop was requested during supervisor startup; supervisor is stopping",
@@ -200,7 +202,9 @@ fn supervise_invocation(
     let mut consecutive_failures = 0usize;
     loop {
         if stop_requested(stop_marker) {
-            acknowledge_stop_request(stop_marker);
+            if !acknowledge_stop_request(stop_marker, log_dir) {
+                return 1;
+            }
             let _ = write_launcher_log(
                 log_dir,
                 "MCPace Agent stop was requested; supervisor is stopping before spawn",
@@ -260,7 +264,9 @@ fn supervise_invocation(
                             );
                             return 1;
                         }
-                        acknowledge_stop_request(stop_marker);
+                        if !acknowledge_stop_request(stop_marker, log_dir) {
+                            return 1;
+                        }
                         let _ = write_launcher_log(
                             log_dir,
                             "MCPace Agent stop was requested; supervisor terminated its owned child and is stopping",
@@ -290,7 +296,9 @@ fn supervise_invocation(
         };
 
         if stop_requested(stop_marker) {
-            acknowledge_stop_request(stop_marker);
+            if !acknowledge_stop_request(stop_marker, log_dir) {
+                return 1;
+            }
             let _ = write_launcher_log(
                 log_dir,
                 "MCPace Agent stop was requested; supervisor is stopping",
@@ -313,7 +321,9 @@ fn supervise_invocation(
             ),
         );
         if !wait_for_restart(delay, stop_marker) {
-            acknowledge_stop_request(stop_marker);
+            if !acknowledge_stop_request(stop_marker, log_dir) {
+                return 1;
+            }
             let _ = write_launcher_log(
                 log_dir,
                 "MCPace Agent stop was requested during restart backoff; supervisor is stopping",
@@ -329,9 +339,20 @@ fn stop_requested(stop_marker: Option<&Path>) -> bool {
 }
 
 #[cfg(windows)]
-fn acknowledge_stop_request(stop_marker: Option<&Path>) {
-    if let Some(path) = stop_marker {
-        let _ = fs::remove_file(path);
+fn acknowledge_stop_request(stop_marker: Option<&Path>, log_dir: &Path) -> bool {
+    let Some(path) = stop_marker else {
+        return true;
+    };
+    match fs::remove_file(path) {
+        Ok(()) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+        Err(error) => {
+            let _ = write_launcher_log(
+                log_dir,
+                &format!("failed to acknowledge supervisor stop request: {}", error),
+            );
+            false
+        }
     }
 }
 
@@ -429,7 +450,35 @@ impl SupervisorRegistration {
             fs::create_dir_all(parent)?;
         }
         let pid = std::process::id();
-        fs::write(&path, format!("{}\n", pid))?;
+        // Publish the supervisor registration only after the complete PID is durable.
+        // The temporary file is created exclusively alongside its destination so
+        // readers never observe a partially written registration.
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(std::io::Error::other)?
+            .as_nanos();
+        let temp = path.with_file_name(format!("{SUPERVISOR_PID_FILE}.{pid}.{nonce}.tmp"));
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
+        let written = (|| -> std::io::Result<()> {
+            writeln!(file, "{pid}")?;
+            file.sync_all()
+        })();
+        drop(file);
+        let publish = written.and_then(|()| fs::rename(&temp, &path));
+        if let Err(error) = publish {
+            if let Err(cleanup) = fs::remove_file(&temp) {
+                if cleanup.kind() != std::io::ErrorKind::NotFound {
+                    return Err(std::io::Error::new(
+                        error.kind(),
+                        format!("{error}; failed to clean temporary registration: {cleanup}"),
+                    ));
+                }
+            }
+            return Err(error);
+        }
         Ok(Self { path, pid })
     }
 }
@@ -442,7 +491,16 @@ impl Drop for SupervisorRegistration {
             .and_then(|value| value.trim().parse::<u32>().ok())
             == Some(self.pid);
         if owns_registration {
-            let _ = fs::remove_file(&self.path);
+            if let Err(error) = fs::remove_file(&self.path) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    if let Some(log_dir) = self.path.parent() {
+                        let _ = write_launcher_log(
+                            log_dir,
+                            &format!("failed to remove owned supervisor registration: {error}"),
+                        );
+                    }
+                }
+            }
         }
     }
 }
@@ -718,9 +776,30 @@ mod tests {
 
         assert!(stop_requested(Some(&marker)));
         assert!(!wait_for_restart(Duration::from_secs(1), Some(&marker)));
-        acknowledge_stop_request(Some(&marker));
+        assert!(acknowledge_stop_request(
+            Some(&marker),
+            marker.parent().unwrap()
+        ));
         assert!(!marker.exists());
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn stop_acknowledgement_is_idempotent_and_fails_closed_on_io_errors() {
+        let root = std::env::temp_dir().join(format!(
+            "mcpace-launcher-stop-error-test-{}",
+            std::process::id()
+        ));
+        let marker = agent_supervisor_stop_path(&root);
+        let log_dir = marker.parent().unwrap();
+        std::fs::create_dir_all(log_dir).unwrap();
+        assert!(acknowledge_stop_request(Some(&marker), log_dir));
+        // A directory where a stop-marker file is expected must not be silently
+        // treated as an acknowledged stop request.
+        std::fs::create_dir(&marker).unwrap();
+        assert!(!acknowledge_stop_request(Some(&marker), log_dir));
+        assert!(marker.is_dir());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

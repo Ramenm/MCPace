@@ -192,10 +192,7 @@ fn handle_mcp_http_request(
                 mcp_error_response(
                     id,
                     mcp::ERROR_INVALID_REQUEST,
-                    format!(
-                        "unsupported MCP-Protocol-Version header: {}",
-                        protocol_header
-                    ),
+                    format!("unsupported MCP-Protocol-Version header: {protocol_header}"),
                 ),
             ));
         }

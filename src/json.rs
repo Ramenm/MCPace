@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 
-use std::fmt;
+use thiserror::Error;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+#[error("{message}")]
 pub struct JsonParseError {
     message: String,
 }
@@ -24,14 +25,6 @@ impl JsonParseError {
     }
 }
 
-impl fmt::Display for JsonParseError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for JsonParseError {}
-
 impl From<JsonParseError> for String {
     fn from(error: JsonParseError) -> Self {
         error.to_string()
@@ -42,7 +35,7 @@ impl From<JsonParseError> for String {
 pub enum JsonValue {
     Null,
     Bool(bool),
-    Number(String),
+    Number(serde_json::Number),
     String(String),
     Array(Vec<JsonValue>),
     Object(BTreeMap<String, JsonValue>),
@@ -77,7 +70,14 @@ impl JsonValue {
     }
 
     pub fn number<T: ToString>(value: T) -> Self {
-        JsonValue::Number(value.to_string())
+        Self::try_number(value).expect("JsonValue::number requires a valid JSON number")
+    }
+
+    pub fn try_number<T: ToString>(value: T) -> Result<Self, JsonParseError> {
+        let text = value.to_string();
+        text.parse::<serde_json::Number>()
+            .map(JsonValue::Number)
+            .map_err(|_| JsonParseError::new(format!("invalid JSON number: {text}")))
     }
 
     pub fn get(&self, key: &str) -> Option<&JsonValue> {
@@ -124,7 +124,23 @@ impl JsonValue {
 
     pub fn as_i64(&self) -> Option<i64> {
         match self {
-            JsonValue::Number(value) => value.parse::<i64>().ok(),
+            JsonValue::Number(value) => value.as_i64(),
+            _ => None,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn as_u128(&self) -> Option<u128> {
+        match self {
+            JsonValue::Number(value) => value.as_u128(),
+            _ => None,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn as_number_text(&self) -> Option<&str> {
+        match self {
+            JsonValue::Number(value) => Some(value.as_str()),
             _ => None,
         }
     }
@@ -143,7 +159,7 @@ impl JsonValue {
         match value {
             serde_json::Value::Null => JsonValue::Null,
             serde_json::Value::Bool(value) => JsonValue::Bool(value),
-            serde_json::Value::Number(value) => JsonValue::Number(value.to_string()),
+            serde_json::Value::Number(value) => JsonValue::Number(value),
             serde_json::Value::String(value) => JsonValue::String(value),
             serde_json::Value::Array(items) => {
                 JsonValue::Array(items.into_iter().map(JsonValue::from_serde_value).collect())
@@ -161,10 +177,7 @@ impl JsonValue {
         match self {
             JsonValue::Null => serde_json::Value::Null,
             JsonValue::Bool(value) => serde_json::Value::Bool(*value),
-            JsonValue::Number(value) => value
-                .parse::<serde_json::Number>()
-                .map(serde_json::Value::Number)
-                .unwrap_or_else(|_| serde_json::Value::String(value.clone())),
+            JsonValue::Number(value) => serde_json::Value::Number(value.clone()),
             JsonValue::String(value) => serde_json::Value::String(value.clone()),
             JsonValue::Array(items) => {
                 serde_json::Value::Array(items.iter().map(JsonValue::to_serde_value).collect())
