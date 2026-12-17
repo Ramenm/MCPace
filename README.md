@@ -1,5 +1,7 @@
 # MCPace
 
+> **Archived (unmaintained):** This repository and `@mcpace/cli` are archived as a public engineering reference and are not recommended for production or untrusted environments.
+
 MCPace runs MCP servers at the right concurrency.
 
 MCPace is a local MCP process scheduler for concurrent AI agents. It gives every client one local endpoint, then decides whether each upstream MCP server should be shared, serialized, isolated per chat/project, pooled, or disabled.
