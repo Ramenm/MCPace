@@ -21,6 +21,7 @@ mod operations;
 mod overview;
 mod rate_limit;
 mod response;
+mod route_auth;
 mod tool_runtime;
 mod trace;
 use self::admission::{HttpAdmissionController, HttpAdmissionKind};
@@ -41,7 +42,11 @@ use self::rate_limit::HttpRateLimiter;
 use self::response::{
     empty_object, now_ms, query_parameter, split_target, write_empty_response,
     write_empty_response_with_headers, write_json_response, write_json_response_with_owned_headers,
-    write_text_response,
+    write_text_response, ResponseWriteResult,
+};
+use self::route_auth::{
+    AuthorizationError, AuthorizedMutation, BodyPolicy, ResolvedRoute, RouteAccess, RouteAuthority,
+    RouteId, RouteSpec,
 };
 #[cfg(test)]
 use self::tool_runtime::http_upstream_lease_context;
@@ -265,6 +270,8 @@ struct DashboardConfig {
     surface: ServeSurface,
     upstream_session_pool: upstream::UpstreamSessionPool,
     auth_token: Option<String>,
+    #[cfg(test)]
+    mutation_dispatch_spy: Option<Arc<AtomicUsize>>,
 }
 
 #[derive(Clone, Copy)]
@@ -439,6 +446,8 @@ fn run_internal(
             surface,
             upstream_session_pool: new_upstream_session_pool(),
             auth_token,
+            #[cfg(test)]
+            mutation_dispatch_spy: None,
         },
         stderr,
     )
@@ -1113,7 +1122,7 @@ impl<'a> HttpLatencyProbe<'a> {
     fn set_parsed_target(&mut self, method: &str, path: &str, query: &str) {
         self.method = method.to_string();
         self.path = path.to_string();
-        self.route = latency_route_label(path, query, self.config);
+        self.route = latency_route_label(method, path, query, self.config);
     }
 
     fn set_parse_complete(&mut self, parse_duration: Duration, request_header_bytes: usize) {
@@ -1439,24 +1448,11 @@ fn handle_connection(mut stream: TcpStream, config: &DashboardConfig) -> Result<
     let content_length = content_length.unwrap_or(0);
     let (path, query) = split_target(&target);
     latency_probe.set_parsed_target(&method, path, query);
-    if content_length > config.max_body_bytes {
-        let dispatch_started_at = Instant::now();
-        write_text_response(
-            &mut stream,
-            "413 Payload Too Large",
-            "text/plain; charset=utf-8",
-            "HTTP request body is too large",
-        )?;
-        latency_probe.set_body(content_length, Duration::from_millis(0));
-        latency_probe.set_dispatch(dispatch_started_at.elapsed(), true);
-        latency_probe.mark_ok();
-        return Ok(());
-    }
 
-    // Validate the local browser boundary, rate-limit every peer attempt, and
-    // then authenticate after bounded header parsing, before consuming a
-    // potentially slow request body. The absolute request deadline still
-    // applies to every read that follows.
+    // Validate the local browser boundary, rate-limit every peer attempt,
+    // resolve the route from the single catalog, and authorize BEFORE body
+    // size checks or body reads so unauthorized/unknown mutations fail closed
+    // without touching request payload bytes.
     let header_request = HttpRequest {
         method: method.clone(),
         path: path.to_string(),
@@ -1480,13 +1476,51 @@ fn handle_connection(mut stream: TcpStream, config: &DashboardConfig) -> Result<
         latency_probe.mark_ok();
         return Ok(());
     }
-    if !is_authorized_http_request(&header_request, config) {
-        latency_probe.mark_route("http.unauthorized");
-        write_empty_response_with_headers(
+    let resolved_route = resolve_http_route(&method, path, config);
+    let route_access = match route_auth::authorize_route(
+        &header_request,
+        resolved_route,
+        config.auth_token.as_deref(),
+    ) {
+        Ok(access) => access,
+        Err(error) => {
+            latency_probe.mark_route(error.latency_route_tag());
+            record_operation_trace(
+                config,
+                OperationTraceObservation {
+                    name: error.latency_route_tag().to_string(),
+                    route: error.latency_route_tag().to_string(),
+                    duration: Duration::from_millis(0),
+                    failed: true,
+                    attributes: vec![("code".to_string(), error.error_code().to_string())],
+                },
+            );
+            write_authorization_error(&mut stream, &error)?;
+            latency_probe.mark_ok();
+            return Ok(());
+        }
+    };
+    if matches!(route_access.body_policy(), BodyPolicy::EmptyOnly) && content_length > 0 {
+        latency_probe.mark_route("http.unexpected_body");
+        write_json_error_response(
             &mut stream,
-            "401 Unauthorized",
-            &[("WWW-Authenticate", "Bearer realm=\"mcpace\"")],
+            "400 Bad Request",
+            "unexpected_request_body",
+            "Read-only route does not accept a request body",
         )?;
+        latency_probe.mark_ok();
+        return Ok(());
+    }
+    if content_length > config.max_body_bytes {
+        let dispatch_started_at = Instant::now();
+        write_text_response(
+            &mut stream,
+            "413 Payload Too Large",
+            "text/plain; charset=utf-8",
+            "HTTP request body is too large",
+        )?;
+        latency_probe.set_body(content_length, Duration::from_millis(0));
+        latency_probe.set_dispatch(dispatch_started_at.elapsed(), true);
         latency_probe.mark_ok();
         return Ok(());
     }
@@ -1533,7 +1567,7 @@ fn handle_connection(mut stream: TcpStream, config: &DashboardConfig) -> Result<
     };
 
     let dispatch_started_at = Instant::now();
-    let result = handle_http_request(&mut stream, &request, config);
+    let result = handle_authorized_http_request(&mut stream, &request, &route_access, config);
     let dispatch_duration = dispatch_started_at.elapsed();
     let failed = result.is_err();
     latency_probe.set_dispatch(dispatch_duration, failed);
@@ -1563,117 +1597,507 @@ fn handle_connection(mut stream: TcpStream, config: &DashboardConfig) -> Result<
     Ok(())
 }
 
-fn handle_http_request(
+struct StaticRouteEntry {
+    route: (&'static str, &'static str),
+    id: RouteId,
+    authority: RouteAuthority,
+    body_policy: BodyPolicy,
+    latency_label: &'static str,
+}
+
+impl StaticRouteEntry {
+    fn as_spec(&self) -> RouteSpec {
+        RouteSpec {
+            id: self.id,
+            method: self.route.0,
+            path: self.route.1,
+            authority: self.authority,
+            body_policy: self.body_policy,
+            latency_label: self.latency_label,
+        }
+    }
+}
+
+const STATIC_ROUTE_CATALOG: &[StaticRouteEntry] = &[
+    StaticRouteEntry {
+        route: ("GET", "/"),
+        id: RouteId::DashboardIndex,
+        authority: RouteAuthority::PublicReadOnly,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "dashboard.index",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/dashboard.css"),
+        id: RouteId::DashboardCss,
+        authority: RouteAuthority::PublicReadOnly,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "dashboard.css",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/dashboard.product.css"),
+        id: RouteId::DashboardProductCss,
+        authority: RouteAuthority::PublicReadOnly,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "dashboard.product.css",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/dashboard.js"),
+        id: RouteId::DashboardJs,
+        authority: RouteAuthority::PublicReadOnly,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "dashboard.js",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/dashboard.runtime.js"),
+        id: RouteId::DashboardRuntimeJs,
+        authority: RouteAuthority::PublicReadOnly,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "dashboard.runtime.js",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/dashboard.model.js"),
+        id: RouteId::DashboardModelJs,
+        authority: RouteAuthority::PublicReadOnly,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "dashboard.model.js",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/dashboard.render.js"),
+        id: RouteId::DashboardRenderJs,
+        authority: RouteAuthority::PublicReadOnly,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "dashboard.render.js",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/dashboard.render.details.js"),
+        id: RouteId::DashboardRenderDetailsJs,
+        authority: RouteAuthority::PublicReadOnly,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "dashboard.render.details.js",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/dashboard.actions.js"),
+        id: RouteId::DashboardActionsJs,
+        authority: RouteAuthority::PublicReadOnly,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "dashboard.actions.js",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/dashboard.boot.js"),
+        id: RouteId::DashboardBootJs,
+        authority: RouteAuthority::PublicReadOnly,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "dashboard.boot.js",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/dashboard.product.js"),
+        id: RouteId::DashboardProductJs,
+        authority: RouteAuthority::PublicReadOnly,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "dashboard.product.js",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/favicon.ico"),
+        id: RouteId::DashboardFavicon,
+        authority: RouteAuthority::PublicReadOnly,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "dashboard.favicon",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/status"),
+        id: RouteId::Status,
+        authority: RouteAuthority::AuthenticatedRead,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "status",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/api/overview"),
+        id: RouteId::ApiOverview,
+        authority: RouteAuthority::AuthenticatedRead,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "api.overview.cached",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/api/resources"),
+        id: RouteId::ApiResources,
+        authority: RouteAuthority::AuthenticatedRead,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "api.resources",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/api/logs"),
+        id: RouteId::ApiLogs,
+        authority: RouteAuthority::AuthenticatedRead,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "api.logs",
+    },
+    StaticRouteEntry {
+        route: ("GET", "/api/operations"),
+        id: RouteId::ApiOperations,
+        authority: RouteAuthority::AuthenticatedRead,
+        body_policy: BodyPolicy::EmptyOnly,
+        latency_label: "api.operations",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/hub-up"),
+        id: RouteId::ActionHubUp,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::OptionalJson,
+        latency_label: "api.actions",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/hub-down"),
+        id: RouteId::ActionHubDown,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::OptionalJson,
+        latency_label: "api.actions",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/repair"),
+        id: RouteId::ActionRepair,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::OptionalJson,
+        latency_label: "api.actions",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/update-check"),
+        id: RouteId::ActionUpdateCheck,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::OptionalJson,
+        latency_label: "api.actions",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/ping"),
+        id: RouteId::ActionPing,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::OptionalJson,
+        latency_label: "api.actions",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/server-enable"),
+        id: RouteId::ActionServerEnable,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::RequiredJson,
+        latency_label: "api.actions",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/server-disable"),
+        id: RouteId::ActionServerDisable,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::RequiredJson,
+        latency_label: "api.actions",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/server-policy"),
+        id: RouteId::ActionServerPolicy,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::RequiredJson,
+        latency_label: "api.actions",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/server-autotune"),
+        id: RouteId::ActionServerAutotune,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::RequiredJson,
+        latency_label: "api.actions",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/server-test"),
+        id: RouteId::ActionServerTest,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::RequiredJson,
+        latency_label: "api.actions",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/server-remove"),
+        id: RouteId::ActionServerRemove,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::RequiredJson,
+        latency_label: "api.actions",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/server-discover"),
+        id: RouteId::ActionServerDiscover,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::OptionalJson,
+        latency_label: "api.actions",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/server-import-config"),
+        id: RouteId::ActionServerImportConfig,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::RequiredJson,
+        latency_label: "api.actions",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/server-install-command"),
+        id: RouteId::ActionServerInstallCommand,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::RequiredJson,
+        latency_label: "api.actions",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/client-install"),
+        id: RouteId::ActionClientInstall,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::RequiredJson,
+        latency_label: "api.actions",
+    },
+    StaticRouteEntry {
+        route: ("POST", "/api/actions/client-restore"),
+        id: RouteId::ActionClientRestore,
+        authority: RouteAuthority::AuthenticatedMutation,
+        body_policy: BodyPolicy::RequiredJson,
+        latency_label: "api.actions",
+    },
+];
+
+fn resolve_http_route(method: &str, path: &str, config: &DashboardConfig) -> ResolvedRoute {
+    let (mcp_path, health_path) = configured_http_paths(config);
+    if method == "GET"
+        && matches_configured_path(path, &health_path, runtimepaths::DEFAULT_LOCAL_HEALTH_PATH)
+    {
+        return ResolvedRoute::Matched(RouteSpec {
+            id: RouteId::Health,
+            method: "GET",
+            path: runtimepaths::DEFAULT_LOCAL_HEALTH_PATH,
+            authority: RouteAuthority::PublicReadOnly,
+            body_policy: BodyPolicy::EmptyOnly,
+            latency_label: "health",
+        });
+    }
+    if matches_configured_path(path, &mcp_path, runtimepaths::DEFAULT_LOCAL_MCP_PATH)
+        && matches!(method, "GET" | "POST" | "DELETE")
+    {
+        return ResolvedRoute::Matched(RouteSpec {
+            id: RouteId::Mcp,
+            method: match method {
+                "GET" => "GET",
+                "DELETE" => "DELETE",
+                _ => "POST",
+            },
+            path: runtimepaths::DEFAULT_LOCAL_MCP_PATH,
+            authority: RouteAuthority::McpSession,
+            body_policy: BodyPolicy::McpStreamable,
+            latency_label: "mcp",
+        });
+    }
+    if let Some(entry) = STATIC_ROUTE_CATALOG
+        .iter()
+        .find(|entry| entry.route.0 == method && entry.route.1 == path)
+    {
+        return ResolvedRoute::Matched(entry.as_spec());
+    }
+    if route_auth::is_read_only_method(method) {
+        ResolvedRoute::UnknownRead {
+            method: method.to_string(),
+            path: path.to_string(),
+        }
+    } else {
+        ResolvedRoute::UnknownMutation {
+            method: method.to_string(),
+            path: path.to_string(),
+        }
+    }
+}
+
+fn write_authorization_error(
+    stream: &mut TcpStream,
+    error: &AuthorizationError,
+) -> ResponseWriteResult<()> {
+    if matches!(error, AuthorizationError::UnknownReadRoute { .. }) {
+        return write_text_response(stream, "404 Not Found", "text/plain; charset=utf-8", "Not found");
+    }
+    let payload = JsonValue::object([
+        ("ok", JsonValue::bool(false)),
+        ("code", JsonValue::string(error.error_code())),
+        ("error", JsonValue::string(error.to_string())),
+    ]);
+    if let Some(challenge) = error.www_authenticate() {
+        write_json_response_with_owned_headers(
+            stream,
+            error.http_status(),
+            &payload,
+            &[("WWW-Authenticate".to_string(), challenge.to_string())],
+        )
+    } else {
+        write_json_response(stream, error.http_status(), &payload)
+    }
+}
+
+fn record_authorized_mutation_audit(config: &DashboardConfig, auth: &AuthorizedMutation) {
+    #[cfg(test)]
+    if let Some(spy) = &config.mutation_dispatch_spy {
+        spy.fetch_add(1, Ordering::SeqCst);
+    }
+    record_operation_trace(
+        config,
+        OperationTraceObservation {
+            name: "http.authorized_mutation".to_string(),
+            route: auth.route().as_str().to_string(),
+            duration: Duration::from_millis(0),
+            failed: false,
+            attributes: vec![
+                (
+                    "correlationId".to_string(),
+                    auth.audit().correlation_id().to_string(),
+                ),
+                (
+                    "principal".to_string(),
+                    auth.principal().id().as_str().to_string(),
+                ),
+                ("route".to_string(), auth.route().as_str().to_string()),
+            ],
+        },
+    );
+}
+
+fn handle_authorized_http_request(
     stream: &mut TcpStream,
     request: &HttpRequest,
+    access: &RouteAccess,
     config: &DashboardConfig,
 ) -> Result<(), String> {
-    if reject_forbidden_origin(stream, request)? {
-        return Ok(());
-    }
-    if !is_authorized_http_request(request, config) {
-        write_empty_response_with_headers(
-            stream,
-            "401 Unauthorized",
-            &[("WWW-Authenticate", "Bearer realm=\"mcpace\"")],
-        )?;
-        return Ok(());
-    }
-
-    let (mcp_path, health_path) = configured_http_paths(config);
-    if request.method == "GET"
-        && matches_configured_path(
-            &request.path,
-            &health_path,
-            runtimepaths::DEFAULT_LOCAL_HEALTH_PATH,
-        )
-    {
-        let refresh = query_bool_flag(&request.query, "refresh")
-            || query_bool_flag(&request.query, "noCache");
-        let payload = cached_health_json(config, refresh)?;
-        write_json_response(stream, "200 OK", &payload)?;
-        return Ok(());
-    }
-    if matches_configured_path(
-        &request.path,
-        &mcp_path,
-        runtimepaths::DEFAULT_LOCAL_MCP_PATH,
-    ) {
-        return handle_mcp_http_route(stream, request, config);
-    }
-
-    match (request.method.as_str(), request.path.as_str()) {
-        ("GET", "/") => {
-            write_text_response(stream, "200 OK", "text/html; charset=utf-8", DASHBOARD_HTML)?
+    match access {
+        RouteAccess::McpSession {
+            route: RouteId::Mcp,
+            ..
+        } => handle_mcp_http_route(stream, request, config),
+        RouteAccess::PublicReadOnly { route, .. } => {
+            handle_public_read_route(stream, request, *route, config)
         }
-        ("GET", "/dashboard.css") => {
-            write_text_response(stream, "200 OK", "text/css; charset=utf-8", DASHBOARD_CSS)?
+        RouteAccess::AuthenticatedRead { route, .. } => {
+            handle_authenticated_read_route(stream, request, *route, config)
         }
-        ("GET", "/dashboard.product.css") => write_text_response(
-            stream,
-            "200 OK",
-            "text/css; charset=utf-8",
-            DASHBOARD_PRODUCT_CSS,
-        )?,
-        ("GET", "/dashboard.js") => write_text_response(
-            stream,
-            "200 OK",
-            "application/javascript; charset=utf-8",
-            DASHBOARD_JS,
-        )?,
-        ("GET", "/dashboard.runtime.js") => write_text_response(
-            stream,
-            "200 OK",
-            "application/javascript; charset=utf-8",
-            DASHBOARD_RUNTIME_JS,
-        )?,
-        ("GET", "/dashboard.model.js") => write_text_response(
-            stream,
-            "200 OK",
-            "application/javascript; charset=utf-8",
-            DASHBOARD_MODEL_JS,
-        )?,
-        ("GET", "/dashboard.render.js") => write_text_response(
-            stream,
-            "200 OK",
-            "application/javascript; charset=utf-8",
-            DASHBOARD_RENDER_JS,
-        )?,
-        ("GET", "/dashboard.render.details.js") => write_text_response(
-            stream,
-            "200 OK",
-            "application/javascript; charset=utf-8",
-            DASHBOARD_RENDER_DETAILS_JS,
-        )?,
-        ("GET", "/dashboard.actions.js") => write_text_response(
-            stream,
-            "200 OK",
-            "application/javascript; charset=utf-8",
-            DASHBOARD_ACTIONS_JS,
-        )?,
-        ("GET", "/dashboard.boot.js") => write_text_response(
-            stream,
-            "200 OK",
-            "application/javascript; charset=utf-8",
-            DASHBOARD_BOOT_JS,
-        )?,
-        ("GET", "/dashboard.product.js") => write_text_response(
-            stream,
-            "200 OK",
-            "application/javascript; charset=utf-8",
-            DASHBOARD_PRODUCT_JS,
-        )?,
-        ("GET", "/favicon.ico") => write_text_response(
-            stream,
-            "200 OK",
-            "image/svg+xml; charset=utf-8",
-            DASHBOARD_FAVICON_SVG,
-        )?,
-        ("GET", "/status") => {
+        RouteAccess::Mutation { authorized, .. } => {
+            record_authorized_mutation_audit(config, authorized);
+            handle_mutation_route(stream, request, authorized, config)
+        }
+        RouteAccess::McpSession { .. } => {
+            write_text_response(stream, "404 Not Found", "text/plain; charset=utf-8", "Not found")?;
+            Ok(())
+        }
+    }
+}
+
+fn handle_public_read_route(
+    stream: &mut TcpStream,
+    request: &HttpRequest,
+    route: RouteId,
+    config: &DashboardConfig,
+) -> Result<(), String> {
+    match route {
+        RouteId::Health => {
+            let refresh = query_bool_flag(&request.query, "refresh")
+                || query_bool_flag(&request.query, "noCache");
+            let payload = cached_health_json(config, refresh)?;
+            write_json_response(stream, "200 OK", &payload)?;
+        }
+        RouteId::DashboardIndex => {
+            write_text_response(stream, "200 OK", "text/html; charset=utf-8", DASHBOARD_HTML)?;
+        }
+        RouteId::DashboardCss => {
+            write_text_response(stream, "200 OK", "text/css; charset=utf-8", DASHBOARD_CSS)?;
+        }
+        RouteId::DashboardProductCss => {
+            write_text_response(
+                stream,
+                "200 OK",
+                "text/css; charset=utf-8",
+                DASHBOARD_PRODUCT_CSS,
+            )?;
+        }
+        RouteId::DashboardJs => {
+            write_text_response(
+                stream,
+                "200 OK",
+                "application/javascript; charset=utf-8",
+                DASHBOARD_JS,
+            )?;
+        }
+        RouteId::DashboardRuntimeJs => {
+            write_text_response(
+                stream,
+                "200 OK",
+                "application/javascript; charset=utf-8",
+                DASHBOARD_RUNTIME_JS,
+            )?;
+        }
+        RouteId::DashboardModelJs => {
+            write_text_response(
+                stream,
+                "200 OK",
+                "application/javascript; charset=utf-8",
+                DASHBOARD_MODEL_JS,
+            )?;
+        }
+        RouteId::DashboardRenderJs => {
+            write_text_response(
+                stream,
+                "200 OK",
+                "application/javascript; charset=utf-8",
+                DASHBOARD_RENDER_JS,
+            )?;
+        }
+        RouteId::DashboardRenderDetailsJs => {
+            write_text_response(
+                stream,
+                "200 OK",
+                "application/javascript; charset=utf-8",
+                DASHBOARD_RENDER_DETAILS_JS,
+            )?;
+        }
+        RouteId::DashboardActionsJs => {
+            write_text_response(
+                stream,
+                "200 OK",
+                "application/javascript; charset=utf-8",
+                DASHBOARD_ACTIONS_JS,
+            )?;
+        }
+        RouteId::DashboardBootJs => {
+            write_text_response(
+                stream,
+                "200 OK",
+                "application/javascript; charset=utf-8",
+                DASHBOARD_BOOT_JS,
+            )?;
+        }
+        RouteId::DashboardProductJs => {
+            write_text_response(
+                stream,
+                "200 OK",
+                "application/javascript; charset=utf-8",
+                DASHBOARD_PRODUCT_JS,
+            )?;
+        }
+        RouteId::DashboardFavicon => {
+            write_text_response(
+                stream,
+                "200 OK",
+                "image/svg+xml; charset=utf-8",
+                DASHBOARD_FAVICON_SVG,
+            )?;
+        }
+        _ => {
+            write_text_response(stream, "404 Not Found", "text/plain; charset=utf-8", "Not found")?;
+        }
+    }
+    Ok(())
+}
+
+fn handle_authenticated_read_route(
+    stream: &mut TcpStream,
+    request: &HttpRequest,
+    route: RouteId,
+    config: &DashboardConfig,
+) -> Result<(), String> {
+    match route {
+        RouteId::Status => {
             let payload = run_json_command(&config.root_path, &["hub", "status", "--json"])?;
             write_json_response(stream, "200 OK", &payload)?;
         }
-        ("GET", "/api/overview") => {
+        RouteId::ApiOverview => {
             let refresh = query_bool_flag(&request.query, "refresh")
                 || query_bool_flag(&request.query, "noCache");
             let _permit = if refresh {
@@ -1691,11 +2115,11 @@ fn handle_http_request(
             let payload = cached_overview_json(config, refresh)?;
             write_json_response(stream, "200 OK", &payload)?;
         }
-        ("GET", "/api/resources") => {
+        RouteId::ApiResources => {
             let payload = runtime_resources_response(config);
             write_json_response(stream, "200 OK", &payload)?;
         }
-        ("GET", "/api/logs") => {
+        RouteId::ApiLogs => {
             let tail = bounded_query_usize(&request.query, "tail", DEFAULT_LOG_TAIL, MAX_LOG_TAIL);
             let payload = run_json_command_vec(
                 &config.root_path,
@@ -1709,7 +2133,7 @@ fn handle_http_request(
             )?;
             write_json_response(stream, "200 OK", &payload)?;
         }
-        ("GET", "/api/operations") => {
+        RouteId::ApiOperations => {
             let limit = bounded_query_usize(
                 &request.query,
                 "limit",
@@ -1719,7 +2143,21 @@ fn handle_http_request(
             let payload = operations::retained_operations_response(&config.root_path, limit);
             write_json_response(stream, "200 OK", &payload)?;
         }
-        ("POST", "/api/actions/hub-up") => {
+        _ => {
+            write_text_response(stream, "404 Not Found", "text/plain; charset=utf-8", "Not found")?;
+        }
+    }
+    Ok(())
+}
+
+fn handle_mutation_route(
+    stream: &mut TcpStream,
+    request: &HttpRequest,
+    auth: &AuthorizedMutation,
+    config: &DashboardConfig,
+) -> Result<(), String> {
+    match auth.route() {
+        RouteId::ActionHubUp => {
             let Some(_permit) = enter_http_heavy_action_or_write_busy(stream, config, "hub-up")?
             else {
                 return Ok(());
@@ -1730,7 +2168,7 @@ fn handle_http_request(
             );
             write_json_response(stream, "200 OK", &payload)?;
         }
-        ("POST", "/api/actions/hub-down") => {
+        RouteId::ActionHubDown => {
             let Some(_permit) = enter_http_heavy_action_or_write_busy(stream, config, "hub-down")?
             else {
                 return Ok(());
@@ -1741,7 +2179,7 @@ fn handle_http_request(
             );
             write_json_response(stream, "200 OK", &payload)?;
         }
-        ("POST", "/api/actions/repair") => {
+        RouteId::ActionRepair => {
             let Some(_permit) = enter_http_heavy_action_or_write_busy(stream, config, "repair")?
             else {
                 return Ok(());
@@ -1752,7 +2190,7 @@ fn handle_http_request(
             );
             write_json_response(stream, "200 OK", &payload)?;
         }
-        ("POST", "/api/actions/update-check") => {
+        RouteId::ActionUpdateCheck => {
             let Some(_permit) =
                 enter_http_heavy_action_or_write_busy(stream, config, "update-check")?
             else {
@@ -1762,7 +2200,7 @@ fn handle_http_request(
                 action_response("update-check", crate::update::dashboard_update_check_json());
             write_json_response(stream, "200 OK", &payload)?;
         }
-        ("POST", "/api/actions/ping") => {
+        RouteId::ActionPing => {
             let payload = action_response(
                 "ping",
                 JsonValue::object([
@@ -1774,57 +2212,55 @@ fn handle_http_request(
                             ServeSurface::UnifiedServe => "unified-serve-http",
                         }),
                     ),
+                    ("audit", auth.audit().to_json()),
                 ]),
             );
             write_json_response(stream, "200 OK", &payload)?;
         }
-        ("POST", "/api/actions/server-enable") => {
-            write_server_toggle_action(stream, request, config, true)?;
+        RouteId::ActionServerEnable => {
+            write_server_toggle_action(stream, request, auth, config, true)?;
         }
-        ("POST", "/api/actions/server-disable") => {
-            write_server_toggle_action(stream, request, config, false)?;
+        RouteId::ActionServerDisable => {
+            write_server_toggle_action(stream, request, auth, config, false)?;
         }
-        ("POST", "/api/actions/server-policy") => {
-            write_server_policy_action(stream, request, config)?;
+        RouteId::ActionServerPolicy => {
+            write_server_policy_action(stream, request, auth, config)?;
         }
-        ("POST", "/api/actions/server-autotune") => {
-            write_server_autotune_action(stream, request, config)?;
+        RouteId::ActionServerAutotune => {
+            write_server_autotune_action(stream, request, auth, config)?;
         }
-        ("POST", "/api/actions/server-test") => {
-            write_server_test_action(stream, request, config)?;
+        RouteId::ActionServerTest => {
+            write_server_test_action(stream, request, auth, config)?;
         }
-        ("POST", "/api/actions/server-remove") => {
-            write_server_remove_action(stream, request, config)?;
+        RouteId::ActionServerRemove => {
+            write_server_remove_action(stream, request, auth, config)?;
         }
-        ("POST", "/api/actions/server-discover") => {
-            write_server_discover_action(stream, request, config)?;
+        RouteId::ActionServerDiscover => {
+            write_server_discover_action(stream, request, auth, config)?;
         }
-        ("POST", "/api/actions/server-import-config") => {
-            write_server_import_config_action(stream, request, config)?;
+        RouteId::ActionServerImportConfig => {
+            write_server_import_config_action(stream, request, auth, config)?;
         }
-        ("POST", "/api/actions/server-install-command") => {
-            write_server_install_command_action(stream, request, config)?;
+        RouteId::ActionServerInstallCommand => {
+            write_server_install_command_action(stream, request, auth, config)?;
         }
-        ("POST", "/api/actions/client-install") => {
-            write_client_install_action(stream, request, config)?;
+        RouteId::ActionClientInstall => {
+            write_client_install_action(stream, request, auth, config)?;
         }
-        ("POST", "/api/actions/client-restore") => {
-            write_client_restore_action(stream, request, config)?;
+        RouteId::ActionClientRestore => {
+            write_client_restore_action(stream, request, auth, config)?;
         }
-        _ => write_text_response(
-            stream,
-            "404 Not Found",
-            "text/plain; charset=utf-8",
-            "Not found",
-        )?,
+        _ => {
+            write_text_response(stream, "404 Not Found", "text/plain; charset=utf-8", "Not found")?;
+        }
     }
-
     Ok(())
 }
 
 fn write_client_install_action(
     stream: &mut TcpStream,
     request: &HttpRequest,
+    _auth: &AuthorizedMutation,
     config: &DashboardConfig,
 ) -> Result<(), String> {
     let body = match parse_action_body(request) {
@@ -1866,6 +2302,7 @@ fn write_client_install_action(
 fn write_client_restore_action(
     stream: &mut TcpStream,
     request: &HttpRequest,
+    _auth: &AuthorizedMutation,
     config: &DashboardConfig,
 ) -> Result<(), String> {
     let body = match parse_action_body(request) {
@@ -1946,6 +2383,7 @@ fn validate_action_token_field(label: &str, value: &str, allow_all: bool) -> Res
 fn write_server_toggle_action(
     stream: &mut TcpStream,
     request: &HttpRequest,
+    _auth: &AuthorizedMutation,
     config: &DashboardConfig,
     enabled: bool,
 ) -> Result<(), String> {
@@ -1985,6 +2423,7 @@ fn write_server_toggle_action(
 fn write_server_policy_action(
     stream: &mut TcpStream,
     request: &HttpRequest,
+    _auth: &AuthorizedMutation,
     config: &DashboardConfig,
 ) -> Result<(), String> {
     let body = match parse_action_body(request) {
@@ -2010,6 +2449,7 @@ fn write_server_policy_action(
 fn write_server_autotune_action(
     stream: &mut TcpStream,
     request: &HttpRequest,
+    _auth: &AuthorizedMutation,
     config: &DashboardConfig,
 ) -> Result<(), String> {
     let body = match parse_action_body(request) {
@@ -2063,6 +2503,7 @@ fn write_server_autotune_action(
 fn write_server_test_action(
     stream: &mut TcpStream,
     request: &HttpRequest,
+    _auth: &AuthorizedMutation,
     config: &DashboardConfig,
 ) -> Result<(), String> {
     let body = match parse_action_body(request) {
@@ -2101,6 +2542,7 @@ fn write_server_test_action(
 fn write_server_remove_action(
     stream: &mut TcpStream,
     request: &HttpRequest,
+    _auth: &AuthorizedMutation,
     config: &DashboardConfig,
 ) -> Result<(), String> {
     let body = match parse_action_body(request) {
@@ -2151,6 +2593,7 @@ fn write_server_remove_action(
 fn write_server_import_config_action(
     stream: &mut TcpStream,
     request: &HttpRequest,
+    _auth: &AuthorizedMutation,
     config: &DashboardConfig,
 ) -> Result<(), String> {
     let body = match parse_action_body(request) {
@@ -2273,6 +2716,7 @@ fn validate_action_path_field(label: &str, value: &str) -> Result<(), String> {
 fn write_server_discover_action(
     stream: &mut TcpStream,
     request: &HttpRequest,
+    _auth: &AuthorizedMutation,
     config: &DashboardConfig,
 ) -> Result<(), String> {
     let body = match parse_action_body(request) {
@@ -2389,6 +2833,7 @@ fn write_server_discover_action(
 fn write_server_install_command_action(
     stream: &mut TcpStream,
     request: &HttpRequest,
+    _auth: &AuthorizedMutation,
     config: &DashboardConfig,
 ) -> Result<(), String> {
     let body = match parse_action_body(request) {
@@ -2723,87 +3168,35 @@ fn action_positive_usize(body: &JsonValue, key: &str) -> Result<Option<usize>, S
     }
 }
 
-fn is_authorized_http_request(request: &HttpRequest, config: &DashboardConfig) -> bool {
-    let Some(expected) = config.auth_token.as_deref() else {
-        return true;
-    };
-    let mut authorization_headers = request
-        .headers
-        .iter()
-        .filter(|(key, _)| key == "authorization");
-    let Some((_, value)) = authorization_headers.next() else {
-        return false;
-    };
-    if authorization_headers.next().is_some() {
-        return false;
-    }
-    let Some(token) = authorization_bearer_token(value) else {
-        return false;
-    };
-    constant_time_eq(token.as_bytes(), expected.as_bytes())
-}
-
-fn authorization_bearer_token(value: &str) -> Option<&str> {
-    let mut parts = value.split_whitespace();
-    let scheme = parts.next()?;
-    let token = parts.next()?;
-    if parts.next().is_some() || token.is_empty() || !scheme.eq_ignore_ascii_case("Bearer") {
-        return None;
-    }
-    Some(token)
-}
-
-fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
-    let max_len = left.len().max(right.len());
-    let mut diff = left.len() ^ right.len();
-    for index in 0..max_len {
-        let left_byte = left.get(index).copied().unwrap_or(0);
-        let right_byte = right.get(index).copied().unwrap_or(0);
-        diff |= (left_byte ^ right_byte) as usize;
-    }
-    diff == 0
-}
-
-fn latency_route_label(path: &str, query: &str, config: &DashboardConfig) -> String {
-    let (mcp_path, health_path) = configured_http_paths(config);
+fn latency_route_label(method: &str, path: &str, query: &str, config: &DashboardConfig) -> String {
     let refresh_requested = query_bool_flag(query, "refresh") || query_bool_flag(query, "noCache");
-    if matches_configured_path(path, &health_path, runtimepaths::DEFAULT_LOCAL_HEALTH_PATH) {
-        return if refresh_requested {
-            "health.refresh".to_string()
-        } else {
-            "health".to_string()
-        };
-    }
-    if matches_configured_path(path, &mcp_path, runtimepaths::DEFAULT_LOCAL_MCP_PATH) {
-        return "mcp".to_string();
-    }
-    match path {
-        "/" => "dashboard.index".to_string(),
-        "/dashboard.css" => "dashboard.css".to_string(),
-        "/dashboard.product.css" => "dashboard.product.css".to_string(),
-        "/dashboard.js" => "dashboard.js".to_string(),
-        "/dashboard.runtime.js" => "dashboard.runtime.js".to_string(),
-        "/dashboard.model.js" => "dashboard.model.js".to_string(),
-        "/dashboard.render.js" => "dashboard.render.js".to_string(),
-        "/dashboard.render.details.js" => "dashboard.render.details.js".to_string(),
-        "/dashboard.actions.js" => "dashboard.actions.js".to_string(),
-        "/dashboard.boot.js" => "dashboard.boot.js".to_string(),
-        "/dashboard.product.js" => "dashboard.product.js".to_string(),
-        "/favicon.ico" => "dashboard.favicon".to_string(),
-        "/status" => "status".to_string(),
-        "/api/overview" => {
-            if refresh_requested {
-                "api.overview.refresh".to_string()
+    match resolve_http_route(method, path, config) {
+        ResolvedRoute::Matched(spec) => match spec.id {
+            RouteId::Health => {
+                if refresh_requested {
+                    "health.refresh".to_string()
+                } else {
+                    "health".to_string()
+                }
+            }
+            RouteId::ApiOverview => {
+                if refresh_requested {
+                    "api.overview.refresh".to_string()
+                } else {
+                    "api.overview.cached".to_string()
+                }
+            }
+            _ => spec.latency_label.to_string(),
+        },
+        ResolvedRoute::UnknownRead { .. } | ResolvedRoute::UnknownMutation { .. } => {
+            if path.starts_with("/api/actions/") {
+                "api.actions".to_string()
+            } else if path.starts_with("/api/") {
+                "api.other".to_string()
             } else {
-                "api.overview.cached".to_string()
+                "other".to_string()
             }
         }
-        "/api/resources" => "api.resources".to_string(),
-        "/api/logs" => "api.logs".to_string(),
-        "/api/operations" => "api.operations".to_string(),
-        _ if path.starts_with("/api/actions/") => "api.actions".to_string(),
-        _ if path.starts_with("/api/") => "api.other".to_string(),
-        _ => "other".to_string(),
     }
 }
 

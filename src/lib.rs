@@ -37,6 +37,7 @@ pub(crate) mod reporoot;
 pub(crate) mod resources;
 pub(crate) mod restart_guard;
 pub(crate) mod runtimepaths;
+pub(crate) mod security;
 pub(crate) mod serve;
 pub(crate) mod server;
 pub(crate) mod service;

@@ -375,7 +375,19 @@ fn test_config(
         surface,
         upstream_session_pool: super::new_upstream_session_pool(),
         auth_token: None,
+        mutation_dispatch_spy: None,
     }
+}
+
+fn test_config_with_token(
+    root_path: PathBuf,
+    max_requests: Option<usize>,
+    surface: super::ServeSurface,
+    token: &str,
+) -> super::DashboardConfig {
+    let mut config = test_config(root_path, max_requests, surface);
+    config.auth_token = Some(token.to_string());
+    config
 }
 
 #[test]
@@ -954,7 +966,13 @@ fn bearer_authorization_is_case_insensitive_and_strict() {
         )],
         body: Vec::new(),
     };
-    assert!(super::is_authorized_http_request(&request, &config));
+    let resolved = super::resolve_http_route(&request.method, &request.path, &config);
+    assert!(super::route_auth::authorize_route(
+        &request,
+        resolved.clone(),
+        config.auth_token.as_deref()
+    )
+    .is_ok());
 
     let extra = super::HttpRequest {
         headers: vec![(
@@ -963,7 +981,12 @@ fn bearer_authorization_is_case_insensitive_and_strict() {
         )],
         ..request
     };
-    assert!(!super::is_authorized_http_request(&extra, &config));
+    assert_eq!(
+        super::route_auth::authorize_route(&extra, resolved, config.auth_token.as_deref()),
+        Err(super::route_auth::AuthorizationError::MalformedBearerSyntax {
+            route: super::route_auth::RouteId::ApiResources,
+        })
+    );
 
     let _ = fs::remove_dir_all(root);
 }
@@ -2660,7 +2683,7 @@ fn dashboard_server_toggle_action_updates_source_enabled_flag() {
         let mut stderr = Vec::new();
         serve_listener(
             listener,
-            test_config(server_root, Some(1), super::ServeSurface::Dashboard),
+            test_config_with_token(server_root, Some(1), super::ServeSurface::Dashboard, "test-op"),
             &mut stderr,
         )
     });
@@ -2670,7 +2693,7 @@ fn dashboard_server_toggle_action_updates_source_enabled_flag() {
     let mut stream = connect_to_test_listener(addr);
     write!(
         stream,
-        "POST /api/actions/server-disable HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "POST /api/actions/server-disable HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer test-op\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         addr,
         body.len(),
         body
@@ -2709,7 +2732,7 @@ fn dashboard_server_remove_action_previews_then_removes_exact_source() {
         let mut stderr = Vec::new();
         serve_listener(
             listener,
-            test_config(server_root, Some(2), super::ServeSurface::Dashboard),
+            test_config_with_token(server_root, Some(2), super::ServeSurface::Dashboard, "test-op"),
             &mut stderr,
         )
     });
@@ -2719,7 +2742,7 @@ fn dashboard_server_remove_action_previews_then_removes_exact_source() {
     let mut preview_stream = connect_to_test_listener(addr);
     write!(
         preview_stream,
-        "POST /api/actions/server-remove HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "POST /api/actions/server-remove HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer test-op\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         addr,
         preview_body.len(),
         preview_body
@@ -2746,7 +2769,7 @@ fn dashboard_server_remove_action_previews_then_removes_exact_source() {
     let mut remove_stream = connect_to_test_listener(addr);
     write!(
         remove_stream,
-        "POST /api/actions/server-remove HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "POST /api/actions/server-remove HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer test-op\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         addr,
         remove_body.len(),
         remove_body
@@ -2785,7 +2808,7 @@ fn dashboard_server_policy_action_updates_workers_and_mode() {
         let mut stderr = Vec::new();
         serve_listener(
             listener,
-            test_config(server_root, Some(1), super::ServeSurface::Dashboard),
+            test_config_with_token(server_root, Some(1), super::ServeSurface::Dashboard, "test-op"),
             &mut stderr,
         )
     });
@@ -2795,7 +2818,7 @@ fn dashboard_server_policy_action_updates_workers_and_mode() {
     let mut stream = connect_to_test_listener(addr);
     write!(
         stream,
-        "POST /api/actions/server-policy HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "POST /api/actions/server-policy HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer test-op\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         addr,
         body.len(),
         body
@@ -2847,7 +2870,7 @@ fn dashboard_server_test_action_invokes_server_test_with_payload() {
         let mut stderr = Vec::new();
         serve_listener(
             listener,
-            test_config(server_root, Some(1), super::ServeSurface::Dashboard),
+            test_config_with_token(server_root, Some(1), super::ServeSurface::Dashboard, "test-op"),
             &mut stderr,
         )
     });
@@ -2857,7 +2880,7 @@ fn dashboard_server_test_action_invokes_server_test_with_payload() {
     let mut stream = connect_to_test_listener(addr);
     write!(
         stream,
-        "POST /api/actions/server-test HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "POST /api/actions/server-test HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer test-op\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         addr,
         body.len(),
         body
@@ -2890,7 +2913,7 @@ fn dashboard_server_autotune_action_batches_policy_updates() {
         let mut stderr = Vec::new();
         serve_listener(
             listener,
-            test_config(server_root, Some(1), super::ServeSurface::Dashboard),
+            test_config_with_token(server_root, Some(1), super::ServeSurface::Dashboard, "test-op"),
             &mut stderr,
         )
     });
@@ -2900,7 +2923,7 @@ fn dashboard_server_autotune_action_batches_policy_updates() {
     let mut stream = connect_to_test_listener(addr);
     write!(
         stream,
-        "POST /api/actions/server-autotune HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "POST /api/actions/server-autotune HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer test-op\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         addr,
         body.len(),
         body
